@@ -140,8 +140,7 @@ public sealed class AwsS3StorageEventParser : IStorageEventParser
 
         var record = enumerator.Current;
         var eventName = StorageEventJsonHelper.GetOptionalString(record, "eventName");
-        if (eventName is not null
-            && !eventName.StartsWith("ObjectCreated:", StringComparison.OrdinalIgnoreCase))
+        if (eventName?.StartsWith("ObjectCreated:", StringComparison.OrdinalIgnoreCase) == false)
         {
             errorReason = $"Unsupported S3 eventName '{eventName}'. Expected 'ObjectCreated:*'.";
             return false;

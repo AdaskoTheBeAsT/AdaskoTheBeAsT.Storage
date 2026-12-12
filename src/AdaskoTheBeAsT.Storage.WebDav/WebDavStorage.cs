@@ -168,7 +168,9 @@ public sealed class WebDavStorage
         }
 
         var normalized = baseUri.AbsoluteUri;
-        return normalized.EndsWith('/') ? baseUri : new Uri(string.Concat(normalized, "/"), UriKind.Absolute);
+#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
+        return normalized.EndsWith('/') ? baseUri : new Uri($"{normalized}/", UriKind.Absolute);
+#pragma warning restore MA0001
     }
 
     internal static string[] ParseDirectorySegments(string directory)
@@ -234,16 +236,14 @@ public sealed class WebDavStorage
         var finalUri = BuildResourceUri(_collectionUri, key);
         var partialUri = BuildResourceUri(_collectionUri, $"{key}.{Guid.NewGuid():N}.partial");
 
-        var putStarted = false;
         try
         {
-            putStarted = true;
             await PutPartialAsync(partialUri, source, request, progress, key, token).ConfigureAwait(false);
             var etag = await MovePartialAsync(partialUri, finalUri, request.Overwrite, key, token)
                 .ConfigureAwait(false);
             return new StorageWriteReceipt(key, etag);
         }
-        catch (Exception error) when (putStarted)
+        catch (Exception error)
         {
             var mapped = error is HttpRequestException hre ? MapHttpRequestException(hre, key) : error;
             await StorageStreamHelper.CleanupAsync(

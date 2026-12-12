@@ -8,10 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Shared\WireMockForwardingHandler.cs" Link="WireMockForwardingHandler.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="WireMock.Net" />
   </ItemGroup>
 

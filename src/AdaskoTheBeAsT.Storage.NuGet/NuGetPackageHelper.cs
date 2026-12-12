@@ -172,8 +172,10 @@ internal static class NuGetPackageHelper
         if (string.IsNullOrWhiteSpace(id)
             || id.Length > 128
             || id.Contains("..", StringComparison.Ordinal)
+#pragma warning disable MA0001 // StartsWith/EndsWith(char) are ordinal and net10.0 has no (char, StringComparison) overloads.
             || id.StartsWith('.')
             || id.EndsWith('.'))
+#pragma warning restore MA0001
         {
             throw new ArgumentException($"Invalid NuGet package ID '{id}'.", paramName);
         }
@@ -194,8 +196,10 @@ internal static class NuGetPackageHelper
         if (string.IsNullOrWhiteSpace(version)
             || version.Length > 64
             || version.Contains("..", StringComparison.Ordinal)
+#pragma warning disable MA0001 // StartsWith/EndsWith(char) are ordinal and net10.0 has no (char, StringComparison) overloads.
             || version.StartsWith('.')
             || version.EndsWith('.'))
+#pragma warning restore MA0001
         {
             throw new ArgumentException($"Invalid NuGet package version '{version}'.", paramName);
         }
@@ -228,7 +232,9 @@ internal static class NuGetPackageHelper
         string id,
         string version)
     {
+#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         var baseStr = publishEndpoint.AbsoluteUri.EndsWith('/')
+#pragma warning restore MA0001
             ? publishEndpoint.AbsoluteUri
             : publishEndpoint.AbsoluteUri + "/";
         var lowerId = id.ToLowerInvariant();

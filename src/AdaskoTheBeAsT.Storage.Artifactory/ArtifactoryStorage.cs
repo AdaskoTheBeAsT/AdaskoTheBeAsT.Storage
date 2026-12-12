@@ -25,6 +25,8 @@ public sealed class ArtifactoryStorage
     : IReadStorage,
         IWriteStorage
 {
+    private const string Sha256ChecksumHeaderName = "X-Checksum-Sha256";
+
     private readonly HttpClient _client;
     private readonly Uri _collectionUri;
     private readonly Func<HttpRequestMessage, CancellationToken, ValueTask>? _authenticateAsync;
@@ -69,7 +71,7 @@ public sealed class ArtifactoryStorage
             using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
             EnsureHttpSuccess(response, normalizedKey);
 
-            var sha256 = TryGetHeader(response, "X-Checksum-Sha256");
+            var sha256 = TryGetHeader(response, Sha256ChecksumHeaderName);
             var version = response.Headers.ETag?.ToString()
                           ?? sha256
                           ?? TryGetHeader(response, "X-Checksum-Sha1");
@@ -105,7 +107,7 @@ public sealed class ArtifactoryStorage
             var response = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
 #pragma warning restore IDISP001
             var fallbackVersion = response.Headers.ETag is null
-                ? TryGetHeader(response, "X-Checksum-Sha256")
+                ? TryGetHeader(response, Sha256ChecksumHeaderName)
                   ?? TryGetHeader(response, "X-Checksum-Sha1")
                 : null;
             return await StorageRangeHelper.FromHttpResponseAsync(
@@ -200,7 +202,9 @@ public sealed class ArtifactoryStorage
         }
 
         var normalized = baseUri.AbsoluteUri;
-        return normalized.EndsWith('/') ? baseUri : new Uri(string.Concat(normalized, "/"), UriKind.Absolute);
+#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
+        return normalized.EndsWith('/') ? baseUri : new Uri($"{normalized}/", UriKind.Absolute);
+#pragma warning restore MA0001
     }
 
     internal static string ValidateRepository(string repository)
@@ -283,7 +287,7 @@ public sealed class ArtifactoryStorage
             return etag;
         }
 
-        if (TryGetHeader(response, "X-Checksum-Sha256") is { Length: > 0 } headerSha256)
+        if (TryGetHeader(response, Sha256ChecksumHeaderName) is { Length: > 0 } headerSha256)
         {
             return headerSha256;
         }
@@ -297,8 +301,7 @@ public sealed class ArtifactoryStorage
         CancellationToken token)
     {
         var contentType = response.Content.Headers.ContentType?.MediaType;
-        if (contentType is null
-            || !contentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+        if (contentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
         {
             return null;
         }
@@ -396,7 +399,7 @@ public sealed class ArtifactoryStorage
 
             if (sha256Hex is not null)
             {
-                putRequest.Headers.TryAddWithoutValidation("X-Checksum-Sha256", sha256Hex);
+                putRequest.Headers.TryAddWithoutValidation(Sha256ChecksumHeaderName, sha256Hex);
             }
 
             using var putResponse = await SendAsync(putRequest, token).ConfigureAwait(false);
@@ -422,7 +425,7 @@ public sealed class ArtifactoryStorage
         {
             throw new StorageException(
                 StorageError.AlreadyExists,
-                string.Create(CultureInfo.InvariantCulture, $"Artifact '{key}' already exists in Artifactory."),
+                $"Artifact '{key}' already exists in Artifactory.",
                 storeName: StoreName,
                 objectKey: key);
         }

@@ -384,7 +384,9 @@ public sealed class NuGetStorageSteps : IDisposable
         _httpClient?.Dispose();
         _handler?.Dispose();
         _handler = new WireMockForwardingHandler(new Uri(_server!.Url!));
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(_handler);
+#pragma warning restore IDISP014
         _storage = new NuGetStorage(_httpClient, options);
     }
 

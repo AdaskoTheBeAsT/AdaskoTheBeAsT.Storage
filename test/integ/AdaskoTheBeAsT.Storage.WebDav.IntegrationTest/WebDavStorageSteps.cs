@@ -123,7 +123,9 @@ public sealed class WebDavStorageSteps : IAsyncDisposable
         _httpClient?.Dispose();
         _handler?.Dispose();
         _handler = new WireMockForwardingHandler(new Uri(_server.Url!));
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(_handler);
+#pragma warning restore IDISP014
         _storage = new WebDavStorage(
             _httpClient,
             new WebDavStorageOptions
@@ -162,7 +164,9 @@ public sealed class WebDavStorageSteps : IAsyncDisposable
         _httpClient?.Dispose();
         _handler?.Dispose();
         _handler = new WireMockForwardingHandler(new Uri(_server.Url!));
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(_handler);
+#pragma warning restore IDISP014
         _storage = new WebDavStorage(
             _httpClient,
             new WebDavStorageOptions
@@ -189,7 +193,9 @@ public sealed class WebDavStorageSteps : IAsyncDisposable
 
         var port = _container.GetMappedPublicPort(80);
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient scoped to ephemeral test container.
         _httpClient = new HttpClient();
+#pragma warning restore IDISP014
         _storage = new WebDavStorage(
             _httpClient,
             new WebDavStorageOptions

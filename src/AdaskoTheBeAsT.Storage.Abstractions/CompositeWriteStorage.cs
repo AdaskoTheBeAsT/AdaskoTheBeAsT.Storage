@@ -17,9 +17,6 @@ public sealed class CompositeWriteStorage : IWriteStorage
     private readonly WriteStorageTarget[] _targets;
     private readonly Dictionary<string, IWriteStorage> _targetsByName;
     private readonly int _primaryIndex;
-    private readonly StorageExecutionMode _executionMode;
-    private readonly StorageWritePolicy _writePolicy;
-    private readonly int _requiredSuccessCount;
     private readonly TimeSpan _rollbackTimeout;
     private readonly Action<StorageTargetWriteFailure>? _onTargetFailure;
 
@@ -32,12 +29,12 @@ public sealed class CompositeWriteStorage : IWriteStorage
         (_targetsByName, _primaryIndex) = ValidateTargets(list);
 
         var effectiveOptions = options ?? new CompositeWriteStorageOptions();
-        _requiredSuccessCount = ValidateOptions(effectiveOptions, list.Length);
+        RequiredSuccessCount = ValidateOptions(effectiveOptions, list.Length);
 
         StoreName = effectiveOptions.StoreName;
         _targets = list;
-        _executionMode = effectiveOptions.ExecutionMode;
-        _writePolicy = effectiveOptions.WritePolicy;
+        ExecutionMode = effectiveOptions.ExecutionMode;
+        WritePolicy = effectiveOptions.WritePolicy;
         _rollbackTimeout = effectiveOptions.RollbackTimeout;
         _onTargetFailure = effectiveOptions.OnTargetFailure;
     }
@@ -50,11 +47,11 @@ public sealed class CompositeWriteStorage : IWriteStorage
 
     public string PrimaryTargetName => _targets[_primaryIndex].Name;
 
-    public StorageExecutionMode ExecutionMode => _executionMode;
+    public StorageExecutionMode ExecutionMode { get; }
 
-    public StorageWritePolicy WritePolicy => _writePolicy;
+    public StorageWritePolicy WritePolicy { get; }
 
-    public int RequiredSuccessCount => _requiredSuccessCount;
+    public int RequiredSuccessCount { get; }
 
     public Task<StorageWriteReceipt> WriteAsync(
         StorageWriteRequest request,
@@ -101,7 +98,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             return Task.CompletedTask;
         }
 
-        return _executionMode == StorageExecutionMode.Parallel && work.Count > 1
+        return ExecutionMode == StorageExecutionMode.Parallel && work.Count > 1
             ? DeleteParallelAsync(work, cancellationToken)
             : DeleteSequentialAsync(work, cancellationToken);
     }
@@ -127,7 +124,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             if (!byName.TryAdd(entry.Name, entry.Storage))
             {
                 throw new ArgumentException(
-                    string.Create(CultureInfo.InvariantCulture, $"Duplicate storage target name '{entry.Name}'."),
+                    $"Duplicate storage target name '{entry.Name}'.",
                     nameof(list));
             }
 
@@ -209,9 +206,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
                     catch (Exception ex)
                     {
                         return (Exception)new IOException(
-                            string.Create(
-                                CultureInfo.InvariantCulture,
-                                $"Could not delete object '{entry.TargetReceipt.Id}' from storage target '{entry.Name}'."),
+                            $"Could not delete object '{entry.TargetReceipt.Id}' from storage target '{entry.Name}'.",
                             ex);
                     }
                 },
@@ -244,9 +239,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             {
                 (failures ??= []).Add(
                     new IOException(
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"Could not delete object '{entry.TargetReceipt.Id}' from storage target '{entry.Name}'."),
+                        $"Could not delete object '{entry.TargetReceipt.Id}' from storage target '{entry.Name}'.",
                         ex));
             }
         }
@@ -310,7 +303,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             return WriteSingleTargetAsync(request, source, aggregator, cancellationToken);
         }
 
-        return _executionMode == StorageExecutionMode.Parallel
+        return ExecutionMode == StorageExecutionMode.Parallel
             ? WriteParallelAsync(request, source, aggregator, cancellationToken)
             : WriteSequentialAsync(request, source, aggregator, cancellationToken);
     }
@@ -350,6 +343,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
     {
         var origin = source.Position;
         var outcomes = new TargetOutcome[_targets.Length];
+        var context = new SequentialWriteContext(request, source, aggregator, outcomes);
         var order = BuildSequentialOrder();
         var succeededCount = 0;
 
@@ -362,11 +356,8 @@ public sealed class CompositeWriteStorage : IWriteStorage
                 var shouldStop = await ExecuteSequentialStepAsync(
                         order[step],
                         order.Length - step - 1,
-                        request,
-                        source,
-                        aggregator,
-                        outcomes,
                         succeededCount,
+                        context,
                         cancellationToken)
                     .ConfigureAwait(false);
 
@@ -401,39 +392,37 @@ public sealed class CompositeWriteStorage : IWriteStorage
     private async Task<bool> ExecuteSequentialStepAsync(
         int index,
         int remainingTargets,
-        StorageWriteRequest request,
-        Stream source,
-        CompositeProgressAggregator? aggregator,
-        TargetOutcome[] outcomes,
         int currentSucceededCount,
+        SequentialWriteContext context,
         CancellationToken cancellationToken)
     {
         var target = _targets[index];
-        var targetProgress = aggregator?.StartTarget(index);
+        var targetProgress = context.Aggregator?.StartTarget(index);
         try
         {
             var receipt = targetProgress is null
-                ? await target.Storage.WriteAsync(request, source, cancellationToken).ConfigureAwait(false)
-                : await target.Storage.WriteAsync(request, source, targetProgress, cancellationToken)
+                ? await target.Storage.WriteAsync(context.Request, context.Source, cancellationToken)
+                    .ConfigureAwait(false)
+                : await target.Storage.WriteAsync(context.Request, context.Source, targetProgress, cancellationToken)
                     .ConfigureAwait(false);
-            outcomes[index] = TargetOutcome.Success(receipt);
-            aggregator?.CompleteTarget(index);
+            context.Outcomes[index] = TargetOutcome.Success(receipt);
+            context.Aggregator?.CompleteTarget(index);
             return false;
         }
         catch (Exception ex)
         {
-            outcomes[index] = TargetOutcome.Failure(ex);
-            aggregator?.FailTarget(index, ex);
+            context.Outcomes[index] = TargetOutcome.Failure(ex);
+            context.Aggregator?.FailTarget(index, ex);
 
             if (cancellationToken.IsCancellationRequested
-                || _writePolicy == StorageWritePolicy.AllMustSucceed
-                || (_writePolicy == StorageWritePolicy.PrimaryRequired && index == _primaryIndex))
+                || WritePolicy == StorageWritePolicy.AllMustSucceed
+                || (WritePolicy == StorageWritePolicy.PrimaryRequired && index == _primaryIndex))
             {
                 throw;
             }
 
-            return _writePolicy == StorageWritePolicy.Quorum
-                   && currentSucceededCount + remainingTargets < _requiredSuccessCount;
+            return WritePolicy == StorageWritePolicy.Quorum
+                   && currentSucceededCount + remainingTargets < RequiredSuccessCount;
         }
     }
 
@@ -520,11 +509,11 @@ public sealed class CompositeWriteStorage : IWriteStorage
             aggregator?.FailTarget(index, ex);
             var totalFailed = failedCounter.Increment();
 
-            var shouldCancelSiblings = _writePolicy switch
+            var shouldCancelSiblings = WritePolicy switch
             {
                 StorageWritePolicy.AllMustSucceed => true,
                 StorageWritePolicy.PrimaryRequired => index == _primaryIndex,
-                StorageWritePolicy.Quorum => _targets.Length - totalFailed < _requiredSuccessCount,
+                StorageWritePolicy.Quorum => _targets.Length - totalFailed < RequiredSuccessCount,
                 _ => true,
             };
 
@@ -538,7 +527,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
     private int[] BuildSequentialOrder()
     {
         var order = new int[_targets.Length];
-        if (_writePolicy == StorageWritePolicy.PrimaryRequired
+        if (WritePolicy == StorageWritePolicy.PrimaryRequired
             && _primaryIndex != 0)
         {
             order[0] = _primaryIndex;
@@ -566,11 +555,11 @@ public sealed class CompositeWriteStorage : IWriteStorage
         TargetOutcome[] outcomes,
         int succeededCount)
     {
-        var policyMet = _writePolicy switch
+        var policyMet = WritePolicy switch
         {
             StorageWritePolicy.AllMustSucceed => succeededCount == _targets.Length,
             StorageWritePolicy.PrimaryRequired => outcomes[_primaryIndex].Succeeded,
-            StorageWritePolicy.Quorum => succeededCount >= _requiredSuccessCount,
+            StorageWritePolicy.Quorum => succeededCount >= RequiredSuccessCount,
             _ => false,
         };
 
@@ -579,7 +568,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             return;
         }
 
-        if (_writePolicy == StorageWritePolicy.PrimaryRequired
+        if (WritePolicy == StorageWritePolicy.PrimaryRequired
             && outcomes[_primaryIndex].Exception is { } primaryError)
         {
             throw primaryError;
@@ -602,7 +591,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
         throw new AggregateException(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"Composite write policy '{_writePolicy}' was not satisfied ({succeededCount} of {_targets.Length} targets succeeded)."),
+                $"Composite write policy '{WritePolicy}' was not satisfied ({succeededCount} of {_targets.Length} targets succeeded)."),
             errors);
     }
 
@@ -628,9 +617,7 @@ public sealed class CompositeWriteStorage : IWriteStorage
             {
                 (rollbackErrors ??= [original]).Add(
                     new IOException(
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"Could not roll back confirmed write '{receipt.Id}' on storage target '{_targets[i].Name}'."),
+                        $"Could not roll back confirmed write '{receipt.Id}' on storage target '{_targets[i].Name}'.",
                         error));
             }
         }
@@ -705,6 +692,12 @@ public sealed class CompositeWriteStorage : IWriteStorage
             Targets = targetReceipts,
         };
     }
+
+    private readonly record struct SequentialWriteContext(
+        StorageWriteRequest Request,
+        Stream Source,
+        CompositeProgressAggregator? Aggregator,
+        TargetOutcome[] Outcomes);
 
     private readonly record struct TargetOutcome(
         bool Succeeded,

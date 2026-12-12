@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace AdaskoTheBeAsT.Storage.Abstractions;
 
@@ -25,9 +24,7 @@ public sealed class StorageStoreResolver : IStorageStoreResolver
             if (!_stores.TryAdd(store.StoreName, store))
             {
                 throw new InvalidOperationException(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Duplicate storage store registration for '{store.StoreName}'."));
+                    $"Duplicate storage store registration for '{store.StoreName}'.");
             }
         }
     }
@@ -68,9 +65,7 @@ public sealed class StorageStoreResolver : IStorageStoreResolver
 
         throw new StorageException(
             StorageError.InvalidRequest,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Storage store '{store.StoreName}' does not support read operations."),
+            $"Storage store '{store.StoreName}' does not support read operations.",
             storeName: store.StoreName);
     }
 
@@ -84,9 +79,7 @@ public sealed class StorageStoreResolver : IStorageStoreResolver
 
         throw new StorageException(
             StorageError.InvalidRequest,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Storage store '{store.StoreName}' does not support write operations."),
+            $"Storage store '{store.StoreName}' does not support write operations.",
             storeName: store.StoreName);
     }
 

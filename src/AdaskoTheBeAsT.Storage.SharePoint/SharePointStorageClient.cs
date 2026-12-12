@@ -98,16 +98,13 @@ public sealed class SharePointStorageClient : ISharePointStorageClient
             .ConfigureAwait(false);
 #pragma warning restore IDISP001
 
+        if (response.StatusCode == HttpStatusCode.Found)
+        {
+            (response, _) = await FollowRedirectAsync(response, range: null, cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
-            if (response.StatusCode == HttpStatusCode.Found)
-            {
-                var url = RequireHttps(response.Headers.Location);
-                response.Dispose();
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                response = await _graph.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-
             RequireStatus(response, HttpStatusCode.OK);
             var content = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             return new SharePointDownload(response, content);

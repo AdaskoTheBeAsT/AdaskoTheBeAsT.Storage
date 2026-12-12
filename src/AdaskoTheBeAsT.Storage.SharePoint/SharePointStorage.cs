@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -216,10 +215,7 @@ public sealed class SharePointStorage
                     .ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(item.Id))
             {
-                throw new InvalidDataException(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"SharePoint did not return an item ID for upload key '{key}'."));
+                throw new InvalidDataException($"SharePoint did not return an item ID for upload key '{key}'.");
             }
 
             return new StorageWriteReceipt(item.Id, item.ETag);
@@ -262,9 +258,7 @@ public sealed class SharePointStorage
 
         return new StorageException(
             error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"SharePoint request failed for object '{objectKey}'."),
+            $"SharePoint request failed for object '{objectKey}'.",
             storeName: StoreName,
             objectKey: objectKey,
             innerException: ex);

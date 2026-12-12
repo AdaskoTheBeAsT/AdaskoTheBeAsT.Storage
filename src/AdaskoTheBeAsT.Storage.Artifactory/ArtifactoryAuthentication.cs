@@ -10,6 +10,8 @@ namespace AdaskoTheBeAsT.Storage.Artifactory;
 /// <summary>Common authentication callbacks for <see cref="ArtifactoryStorageOptions.AuthenticateAsync"/>.</summary>
 public static class ArtifactoryAuthentication
 {
+    private const string ApiKeyHeaderName = "X-JFrog-Art-Api";
+
     public static Func<HttpRequestMessage, CancellationToken, ValueTask> AccessToken(string token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(token);
@@ -51,8 +53,8 @@ public static class ArtifactoryAuthentication
             request,
             _) =>
         {
-            request.Headers.Remove("X-JFrog-Art-Api");
-            request.Headers.TryAddWithoutValidation("X-JFrog-Art-Api", apiKey);
+            request.Headers.Remove(ApiKeyHeaderName);
+            request.Headers.TryAddWithoutValidation(ApiKeyHeaderName, apiKey);
             return ValueTask.CompletedTask;
         };
     }
@@ -72,8 +74,8 @@ public static class ArtifactoryAuthentication
             }
 
             ValidateHeaderValue(apiKey, nameof(apiKeyProvider));
-            request.Headers.Remove("X-JFrog-Art-Api");
-            request.Headers.TryAddWithoutValidation("X-JFrog-Art-Api", apiKey);
+            request.Headers.Remove(ApiKeyHeaderName);
+            request.Headers.TryAddWithoutValidation(ApiKeyHeaderName, apiKey);
         };
     }
 

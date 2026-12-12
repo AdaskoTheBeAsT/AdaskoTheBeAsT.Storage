@@ -23,7 +23,9 @@ public sealed class NuGetStorageTests
         using var handler = new StubHandler((
             _,
             _) => new HttpResponseMessage(HttpStatusCode.OK));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var missingEndpoint = () => new NuGetStorage(http, new NuGetStorageOptions());
         missingEndpoint.Should().Throw<ArgumentException>();
@@ -126,7 +128,9 @@ public sealed class NuGetStorageTests
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
 
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         using var storage = new NuGetStorage(
             http,
             new NuGetStorageOptions
@@ -182,7 +186,9 @@ public sealed class NuGetStorageTests
         using var handler = new StubHandler((
             _,
             _) => new HttpResponseMessage(HttpStatusCode.Created));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         using var storage = new NuGetStorage(
             http,
             new NuGetStorageOptions

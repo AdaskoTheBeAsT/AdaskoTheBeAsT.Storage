@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 
 namespace AdaskoTheBeAsT.Storage.Abstractions;
 
@@ -14,7 +13,7 @@ public sealed class StorageStoreNotFoundException : StorageException
     public StorageStoreNotFoundException(string storeName)
         : base(
             StorageError.NotFound,
-            string.Create(CultureInfo.InvariantCulture, $"Storage store '{storeName}' is not registered."),
+            $"Storage store '{storeName}' is not registered.",
             storeName: storeName)
     {
     }

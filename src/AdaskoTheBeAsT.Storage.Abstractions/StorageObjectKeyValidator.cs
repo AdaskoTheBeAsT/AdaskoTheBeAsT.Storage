@@ -38,7 +38,9 @@ public static class StorageObjectKeyValidator
                 objectKey: normalized);
         }
 
+#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         if (normalized.StartsWith('/')
+#pragma warning restore MA0001
             || normalized.Contains('\\', StringComparison.Ordinal))
         {
             throw new StorageException(
@@ -106,7 +108,7 @@ public static class StorageObjectKeyValidator
             return normalizedKey;
         }
 
-        var prefixWithSlash = string.Concat(cleanPrefix, "/");
+        var prefixWithSlash = $"{cleanPrefix}/";
         return normalizedKey.StartsWith(prefixWithSlash, StringComparison.Ordinal)
             ? normalizedKey
             : string.Concat(prefixWithSlash, normalizedKey);

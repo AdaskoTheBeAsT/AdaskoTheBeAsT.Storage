@@ -89,6 +89,7 @@ public static class StorageRangeHelper
         return ParseContentRange(parsed);
     }
 
+#pragma warning disable S107 // Public helper preserves optional override parameters for HTTP providers.
     public static async Task<StorageReadResult> FromHttpResponseAsync(
         HttpResponseMessage response,
         StorageByteRange? requestedRange,
@@ -99,6 +100,7 @@ public static class StorageRangeHelper
         string? versionOverride = null,
         DateTimeOffset? lastModifiedOverride = null,
         long? lengthOverride = null)
+#pragma warning restore S107
     {
         ArgumentNullException.ThrowIfNull(response);
 

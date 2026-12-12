@@ -16,7 +16,8 @@ namespace AdaskoTheBeAsT.Storage.Ftp.Test;
 
 public sealed class FtpStorageTests
 {
-    private static readonly string GuidKey = new Guid("11111111-2222-3333-4444-555555555555").ToString("N");
+    private static readonly string GuidKey =
+        new Guid(0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55).ToString("N");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

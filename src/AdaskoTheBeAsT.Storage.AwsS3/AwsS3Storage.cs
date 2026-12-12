@@ -341,7 +341,9 @@ public sealed class AwsS3Storage
     internal static bool LooksLikeETag(string value)
     {
         var trimmed = value.Trim();
+#pragma warning disable MA0001 // StartsWith/EndsWith(char) are ordinal and net10.0 has no (char, StringComparison) overloads.
         return trimmed.StartsWith('"') && trimmed.EndsWith('"');
+#pragma warning restore MA0001
     }
 
     internal static string? ResolveEffectiveVersion(
@@ -426,9 +428,9 @@ public sealed class AwsS3Storage
                 => StorageError.RangeNotSatisfiable,
             { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => StorageError.Unauthorized,
             {
-                StatusCode: HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+                    StatusCode: HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
                     or >= HttpStatusCode.InternalServerError,
-            }
+                }
                 => StorageError.Unavailable,
             _ => StorageError.IoFailure,
         };

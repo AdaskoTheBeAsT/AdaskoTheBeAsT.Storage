@@ -252,7 +252,9 @@ public sealed class AzureBlobStorage
     internal static bool LooksLikeETag(string value)
     {
         var trimmed = value.Trim();
+#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         return trimmed.StartsWith('"')
+#pragma warning restore MA0001
                || trimmed.StartsWith("W/\"", StringComparison.OrdinalIgnoreCase)
                || trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
     }

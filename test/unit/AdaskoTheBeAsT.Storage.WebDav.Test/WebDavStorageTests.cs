@@ -17,8 +17,11 @@ namespace AdaskoTheBeAsT.Storage.WebDav.Test;
 
 public sealed class WebDavStorageTests
 {
-    private static readonly string Key = new Guid("11111111-2222-3333-4444-555555555555").ToString("N");
-    private static readonly string MissingKey = new Guid("22222222-2222-3333-4444-555555555555").ToString("N");
+    private static readonly string Key =
+        new Guid(0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55).ToString("N");
+
+    private static readonly string MissingKey =
+        new Guid(0x22222222, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55).ToString("N");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -83,7 +86,9 @@ public sealed class WebDavStorageTests
 
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
 
         var payload = new byte[140_000];
         Random.Shared.NextBytes(payload);
@@ -143,7 +148,9 @@ public sealed class WebDavStorageTests
                     _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
                 });
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
 
         var storage = new WebDavStorage(
             http,
@@ -182,7 +189,9 @@ public sealed class WebDavStorageTests
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
 
         var storage = new WebDavStorage(
             http,
@@ -264,7 +273,9 @@ public sealed class WebDavStorageTests
             ok.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return Task.FromResult(ok);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
 
         var storage = new WebDavStorage(
             http,
@@ -317,7 +328,9 @@ public sealed class WebDavStorageTests
         using var transport = new Transport((
             _,
             _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
         var storage = new WebDavStorage(
             http,
             new WebDavStorageOptions
@@ -335,7 +348,9 @@ public sealed class WebDavStorageTests
         using var transport = new Transport((
             _,
             _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(transport);
+#pragma warning restore IDISP014
 
         Action httpBlocked = () => _ = new WebDavStorage(
             http,

@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
@@ -247,7 +246,9 @@ public sealed class FtpStorage
     private static string NormalizeDirectory(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
+#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         if (!value.StartsWith('/')
+#pragma warning restore MA0001
             || value.Contains('\0', StringComparison.Ordinal)
             || value.Contains('\\', StringComparison.Ordinal)
             || value.Split('/')
@@ -331,9 +332,7 @@ public sealed class FtpStorage
         StorageStreamHelper.RequireSeekableLength(request, source);
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
         var finalPath = BuildRemotePath(normalizedKey);
-        var partialPath = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{finalPath}.{Guid.NewGuid():N}.partial");
+        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
 
         var session = _sessionFactory();
         await using (session.ConfigureAwait(false))
@@ -385,9 +384,7 @@ public sealed class FtpStorage
         string normalizedKey) =>
         new(
             StorageError.AlreadyExists,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Destination file '{finalPath}' already exists on the FTP server."),
+            $"Destination file '{finalPath}' already exists on the FTP server.",
             storeName: StoreName,
             objectKey: normalizedKey);
 
@@ -406,19 +403,21 @@ public sealed class FtpStorage
             },
             originalError);
 
-    private async Task EnsureParentDirectoryAsync(
+    private Task EnsureParentDirectoryAsync(
         IFtpStorageSession session,
         string normalizedKey,
         CancellationToken cancellationToken)
     {
+#pragma warning disable MA0001 // LastIndexOf(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         var lastSlash = normalizedKey.LastIndexOf('/');
+#pragma warning restore MA0001
         if (lastSlash <= 0)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        var parentDir = string.Concat(_directory, "/", normalizedKey[..lastSlash]);
-        await session.EnsureDirectoryAsync(parentDir, cancellationToken).ConfigureAwait(false);
+        var parentDir = $"{_directory}/{normalizedKey[..lastSlash]}";
+        return session.EnsureDirectoryAsync(parentDir, cancellationToken);
     }
 
     private async Task<long> ResolveExistingFileSizeAsync(
@@ -445,7 +444,7 @@ public sealed class FtpStorage
         return 0;
     }
 
-    private string BuildRemotePath(string normalizedKey) => string.Concat(_directory, "/", normalizedKey);
+    private string BuildRemotePath(string normalizedKey) => $"{_directory}/{normalizedKey}";
 
     private StorageException MapException(
         Exception ex,

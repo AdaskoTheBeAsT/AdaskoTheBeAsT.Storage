@@ -19,7 +19,9 @@ namespace AdaskoTheBeAsT.Storage.Dropbox.Test;
 public sealed class DropboxStorageTests
 {
     private const int PartSize = 8 * 1024 * 1024;
-    private static readonly string GuidKey = new Guid("11111111-2222-3333-4444-555555555555").ToString("N");
+
+    private static readonly string GuidKey =
+        new Guid(0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55).ToString("N");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -64,7 +66,9 @@ public sealed class DropboxStorageTests
             commit.GetProperty("strict_conflict").GetBoolean().Should().BeTrue();
             return JsonReply("""{"id":"id:dropbox","rev":"r1"}""");
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         await using var data = new MemoryStream(new byte[PartSize + 3]);
 
         var storage = new DropboxStorage(
@@ -141,7 +145,9 @@ public sealed class DropboxStorageTests
             ok.Headers.Add("Dropbox-API-Result", apiResult);
             return ok;
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new DropboxStorage(
             http,
@@ -193,7 +199,9 @@ public sealed class DropboxStorageTests
         using var handler = new DelegateHandler((
             _,
             _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         Action relativeFolder = () => _ = new DropboxStorage(
             http,

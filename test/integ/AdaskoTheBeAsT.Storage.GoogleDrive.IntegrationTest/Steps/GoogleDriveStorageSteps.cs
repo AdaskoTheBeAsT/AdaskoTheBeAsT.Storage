@@ -143,7 +143,9 @@ public sealed class GoogleDriveStorageSteps : IDisposable
             .RespondWith(Response.Create().WithStatusCode(404));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         _storage = new GoogleDriveStorage(_httpClient, _ => ValueTask.FromResult("test-drive-token"), "folder-99");
     }
 
@@ -164,7 +166,7 @@ public sealed class GoogleDriveStorageSteps : IDisposable
                             if (ctx.Response.Headers.TryGetValue("X-WireMock-Range", out var value))
                             {
                                 ctx.Response.Headers.Remove("X-WireMock-Range");
-                                ctx.Response.Headers["Range"] = value;
+                                ctx.Response.Headers.Range = value;
                             }
 
                             return Task.CompletedTask;
@@ -229,7 +231,9 @@ public sealed class GoogleDriveStorageSteps : IDisposable
                     .WithBody("""{"id":"drive-multi-1","version":"1"}"""));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         _storage = new GoogleDriveStorage(_httpClient, _ => ValueTask.FromResult("test-drive-token"), "folder-99");
     }
 
@@ -252,7 +256,9 @@ public sealed class GoogleDriveStorageSteps : IDisposable
                     .WithHeader("Location", "https://evil.example/upload/steal"));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         _storage = new GoogleDriveStorage(_httpClient, _ => ValueTask.FromResult("test-drive-token"), "folder-99");
     }
 

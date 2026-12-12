@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -57,8 +56,7 @@ public sealed class SharePointDocumentLibraryResolver
         string? id,
         string resource) =>
         string.IsNullOrWhiteSpace(id)
-            ? throw new InvalidDataException(
-                string.Create(CultureInfo.InvariantCulture, $"Microsoft Graph did not return a {resource} ID."))
+            ? throw new InvalidDataException($"Microsoft Graph did not return a {resource} ID.")
             : id;
 
     private async Task<string> ResolveSiteIdAsync(
@@ -121,9 +119,7 @@ public sealed class SharePointDocumentLibraryResolver
             if (page.NextLink is null)
             {
                 throw new KeyNotFoundException(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"No document library named '{libraryName}' was found on the site."));
+                    $"No document library named '{libraryName}' was found on the site.");
             }
 
             next = new Uri(page.NextLink, UriKind.Absolute);

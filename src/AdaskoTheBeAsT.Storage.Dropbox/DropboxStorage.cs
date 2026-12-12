@@ -194,7 +194,9 @@ public sealed class DropboxStorage
     {
         ArgumentNullException.ThrowIfNull(folder);
         if (folder.Length > 0
+#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
             && (!folder.StartsWith('/')
+#pragma warning restore MA0001
                 || folder.Contains('\0', StringComparison.Ordinal)
                 || folder.Split('/')
                     .Any(static segment =>
@@ -338,8 +340,9 @@ public sealed class DropboxStorage
     {
         StorageStreamHelper.RequireSeekableLength(request, source);
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var path = string.Concat(_folder, "/", normalizedKey);
+        var path = $"{_folder}/{normalizedKey}";
         var sessionId = await StartSessionAsync(normalizedKey, cancellationToken).ConfigureAwait(false);
+        var session = new UploadSessionContext(sessionId, path, normalizedKey, request.Overwrite);
 
         StorageWriteReceipt? receipt = null;
         await StorageStreamHelper.WriteChunksAsync(
@@ -353,10 +356,7 @@ public sealed class DropboxStorage
                     ct) =>
                 {
                     var finished = await SendChunkAsync(
-                            sessionId,
-                            path,
-                            normalizedKey,
-                            request.Overwrite,
+                            session,
                             offset,
                             chunk,
                             last,
@@ -398,10 +398,7 @@ public sealed class DropboxStorage
     }
 
     private async Task<StorageWriteReceipt?> SendChunkAsync(
-        string sessionId,
-        string path,
-        string objectKey,
-        bool overwrite,
+        UploadSessionContext session,
         long offset,
         ArraySegment<byte> chunk,
         bool last,
@@ -409,10 +406,10 @@ public sealed class DropboxStorage
     {
         var cursor = new
         {
-            session_id = sessionId,
+            session_id = session.SessionId,
             offset,
         };
-        var writeMode = overwrite ? nameof(overwrite) : "add";
+        var writeMode = session.Overwrite ? "overwrite" : "add";
         using var content = chunk.Count == 0
             ? new ByteArrayContent([])
             : new ByteArrayContent(chunk.Array!, chunk.Offset, chunk.Count);
@@ -424,10 +421,10 @@ public sealed class DropboxStorage
                     cursor,
                     commit = new
                     {
-                        path,
+                        path = session.Path,
                         mode = writeMode,
                         autorename = false,
-                        strict_conflict = !overwrite,
+                        strict_conflict = !session.Overwrite,
                     },
                 },
                 content)
@@ -440,16 +437,17 @@ public sealed class DropboxStorage
                 },
                 content);
 
-        using var response = await SendMappedAsync(request, objectKey, cancellationToken).ConfigureAwait(false);
-        EnsureSuccessOrThrow(response, objectKey, isWrite: true);
+        using var response = await SendMappedAsync(request, session.ObjectKey, cancellationToken).ConfigureAwait(false);
+        EnsureSuccessOrThrow(response, session.ObjectKey, isWrite: true);
         if (!last)
         {
             return null;
         }
 
-        using var json = await ReadJsonMappedAsync(response, objectKey, cancellationToken).ConfigureAwait(false);
-        var id = RequireJsonString(json.RootElement, "id", objectKey);
-        var rev = RequireJsonString(json.RootElement, "rev", objectKey);
+        using var json = await ReadJsonMappedAsync(response, session.ObjectKey, cancellationToken)
+            .ConfigureAwait(false);
+        var id = RequireJsonString(json.RootElement, "id", session.ObjectKey);
+        var rev = RequireJsonString(json.RootElement, "rev", session.ObjectKey);
         return new StorageWriteReceipt(id, rev);
     }
 
@@ -478,7 +476,7 @@ public sealed class DropboxStorage
         }
 
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, receipt.Id);
-        var path = string.Concat(_folder, "/", normalizedKey);
+        var path = $"{_folder}/{normalizedKey}";
         return new HttpRequestMessage(HttpMethod.Post, DeleteEndpoint)
         {
             Content = JsonContent.Create(
@@ -507,7 +505,7 @@ public sealed class DropboxStorage
         }
 
         var normalized = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, objectKey);
-        return string.Concat(_folder, "/", normalized);
+        return $"{_folder}/{normalized}";
     }
 
     private void VerifyIfMatch(
@@ -621,4 +619,10 @@ public sealed class DropboxStorage
             storeName: StoreName,
             objectKey: objectKey);
     }
+
+    private readonly record struct UploadSessionContext(
+        string SessionId,
+        string Path,
+        string ObjectKey,
+        bool Overwrite);
 }

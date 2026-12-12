@@ -128,7 +128,9 @@ public sealed class SharePointStorageSteps : IDisposable
             .RespondWith(Response.Create().WithStatusCode(204));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         var client = new SharePointStorageClient(new StaticTokenCredential("test-graph-token"), "drive-1", _httpClient);
         _storage = new SharePointStorage(
             client,
@@ -191,7 +193,9 @@ public sealed class SharePointStorageSteps : IDisposable
                             $"{{\"id\":\"item-multi\",\"name\":\"big.bin\",\"size\":{_multiPayload.Length},\"eTag\":\"\\\"etag-m\\\"\"}}")));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         var client = new SharePointStorageClient(new StaticTokenCredential("test-graph-token"), "drive-1", _httpClient);
         _storage = new SharePointStorage(
             client,
@@ -215,7 +219,9 @@ public sealed class SharePointStorageSteps : IDisposable
                     .WithBody("""{"uploadUrl":"http://insecure.example/upload"}"""));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         var client = new SharePointStorageClient(new StaticTokenCredential("test-graph-token"), "drive-1", _httpClient);
         _storage = new SharePointStorage(client);
     }

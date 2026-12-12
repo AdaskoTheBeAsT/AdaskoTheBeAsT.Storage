@@ -17,6 +17,7 @@ public sealed class StorageReadResult
     private readonly Action? _dispose;
     private int _disposed;
 
+#pragma warning disable S107 // Public constructor preserves optional named-parameter API for callers.
     public StorageReadResult(
         Stream content,
         long? length = null,
@@ -28,6 +29,7 @@ public sealed class StorageReadResult
         StorageObjectMetadata? metadata = null,
         Func<ValueTask>? disposeAsync = null,
         Action? dispose = null)
+#pragma warning restore S107
     {
         Content = content ?? throw new ArgumentNullException(nameof(content));
         if (!content.CanRead)

@@ -69,7 +69,9 @@ public sealed class SharePointStorageTests
 
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var client = new SharePointStorageClient(new StaticCredential("sp-token"), "drive-1", http);
         var storage = new SharePointStorage(
@@ -157,7 +159,9 @@ public sealed class SharePointStorageTests
             ok.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return Task.FromResult(ok);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var client = new SharePointStorageClient(new StaticCredential("sp-token"), "drive-1", http);
         var storage = new SharePointStorage(client);
@@ -230,7 +234,9 @@ public sealed class SharePointStorageTests
                     HttpStatusCode.OK,
                     """{"value":[{"id":"drive-other","name":"Assets"}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/sites/site-1/drives?page=2"}"""));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var resolver = new SharePointDocumentLibraryResolver(new StaticCredential("tok"), http);
         var driveId = await resolver.ResolveDriveIdAsync(
@@ -256,7 +262,9 @@ public sealed class SharePointStorageTests
                         HttpStatusCode.OK,
                         """{"value":[],"@odata.nextLink":"https://other.example.test/drives"}"""));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var resolver = new SharePointDocumentLibraryResolver(new StaticCredential("tok"), http);
         Func<Task<string>> act = async () => await resolver
@@ -280,7 +288,9 @@ public sealed class SharePointStorageTests
         using var handler = new Transport((
             _,
             _) => throw new InvalidOperationException("Unexpected request."));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         var resolver = new SharePointDocumentLibraryResolver(new StaticCredential("tok"), http);
 
         Func<Task<string>> act = async () => await resolver

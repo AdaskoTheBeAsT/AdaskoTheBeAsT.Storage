@@ -23,7 +23,9 @@ public sealed class ArtifactoryStorageTests
     public void OptionsValidationRejectsInsecureHttpInvalidPathsAndCredentials()
     {
         using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var httpAct = () => new ArtifactoryStorage(
             http,
@@ -133,7 +135,9 @@ public sealed class ArtifactoryStorageTests
             return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
         });
 
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         var storage = new ArtifactoryStorage(
             http,
             new ArtifactoryStorageOptions
@@ -201,7 +205,9 @@ public sealed class ArtifactoryStorageTests
                 ? new HttpResponseMessage(HttpStatusCode.OK)
                 : throw new InvalidOperationException("PUT must not be invoked when HEAD succeeds."));
 
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
         var storage = new ArtifactoryStorage(
             http,
             new ArtifactoryStorageOptions

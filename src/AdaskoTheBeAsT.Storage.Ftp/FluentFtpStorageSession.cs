@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Security;
@@ -91,10 +90,7 @@ internal sealed class FluentFtpStorageSession : IFtpStorageSession
         var reply = await _client.GetReply(token).ConfigureAwait(false);
         if (!reply.Success)
         {
-            throw new IOException(
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"FTP server rejected transfer completion: {reply.Code} {reply.Message}"));
+            throw new IOException($"FTP server rejected transfer completion: {reply.Code} {reply.Message}");
         }
     }
 

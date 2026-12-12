@@ -29,7 +29,7 @@ public sealed class SmbStorageOptions
     /// <summary>Gets or sets the SMB account password.</summary>
     public required string Password { get; init; }
 
-    /// <summary>Gets or sets whether SMB 3.1.1 dialect negotiation is enabled (defaults to <c>true</c>).</summary>
+    /// <summary>Gets or sets whether SMB 3.1.1 dialect negotiation is enabled (defaults to <see langword="true"/>).</summary>
     public bool EnableSmb311 { get; init; } = true;
 
     /// <summary>Gets or sets whether missing <see cref="Directory"/> segments are created before writing.</summary>

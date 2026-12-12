@@ -30,7 +30,7 @@ public sealed class GoogleCloudStorage
     private const int PauseWriterThreshold = 256 * 1024;
     private const int ResumeWriterThreshold = 128 * 1024;
 
-    private readonly IGcsStorageClient? _ownedClient;
+    private readonly GcsStorageClient? _ownedClient;
     private readonly IGcsStorageClient _client;
     private readonly string _bucketName;
     private readonly string? _prefix;

@@ -129,7 +129,9 @@ internal sealed class NuGetEndpointResolver : IDisposable
         }
 
         var absolute = uri.AbsoluteUri;
-        return absolute.EndsWith('/') ? uri : new Uri(string.Concat(absolute, "/"), UriKind.Absolute);
+#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
+        return absolute.EndsWith('/') ? uri : new Uri($"{absolute}/", UriKind.Absolute);
+#pragma warning restore MA0001
     }
 
     private async Task EnsureDiscoveredAsync(CancellationToken cancellationToken)

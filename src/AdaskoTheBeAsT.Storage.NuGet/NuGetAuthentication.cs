@@ -10,6 +10,8 @@ namespace AdaskoTheBeAsT.Storage.NuGet;
 /// <summary>Common authentication callbacks for <see cref="NuGetStorageOptions.AuthenticateAsync"/>.</summary>
 public static class NuGetAuthentication
 {
+    private const string ApiKeyHeaderName = "X-NuGet-ApiKey";
+
     public static Func<HttpRequestMessage, CancellationToken, ValueTask> ApiKey(string apiKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
@@ -18,8 +20,8 @@ public static class NuGetAuthentication
             request,
             _) =>
         {
-            request.Headers.Remove("X-NuGet-ApiKey");
-            request.Headers.TryAddWithoutValidation("X-NuGet-ApiKey", apiKey);
+            request.Headers.Remove(ApiKeyHeaderName);
+            request.Headers.TryAddWithoutValidation(ApiKeyHeaderName, apiKey);
             return ValueTask.CompletedTask;
         };
     }
@@ -39,8 +41,8 @@ public static class NuGetAuthentication
             }
 
             ValidateHeaderValue(apiKey, nameof(apiKeyProvider));
-            request.Headers.Remove("X-NuGet-ApiKey");
-            request.Headers.TryAddWithoutValidation("X-NuGet-ApiKey", apiKey);
+            request.Headers.Remove(ApiKeyHeaderName);
+            request.Headers.TryAddWithoutValidation(ApiKeyHeaderName, apiKey);
         };
     }
 

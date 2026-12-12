@@ -267,7 +267,9 @@ public sealed class BoxStorage
         try
         {
             var parts = new List<JsonElement>();
+#pragma warning disable S4790 // SHA-1 is required by the Box Upload Session API Digest header.
             using var wholeSha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+#pragma warning restore S4790
 
             await StorageStreamHelper.WriteChunksAsync(
                     source,

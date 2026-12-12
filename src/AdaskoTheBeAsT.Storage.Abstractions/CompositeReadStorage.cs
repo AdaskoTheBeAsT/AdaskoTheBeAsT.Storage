@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,7 +41,7 @@ public sealed class CompositeReadStorage : IReadStorage
             if (!seenNames.Add(entry.Name))
             {
                 throw new ArgumentException(
-                    string.Create(CultureInfo.InvariantCulture, $"Duplicate read target name '{entry.Name}'."),
+                    $"Duplicate read target name '{entry.Name}'.",
                     nameof(targets));
             }
         }

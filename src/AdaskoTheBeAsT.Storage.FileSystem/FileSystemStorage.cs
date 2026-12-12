@@ -21,6 +21,7 @@ public sealed class FileSystemStorage
         IServerSideCopyStorage
 {
     private const int FileStreamBufferSize = 64 * 1024;
+    private const string ObjectNotFoundMessage = "The requested object was not found.";
     private static readonly HashSet<char> InvalidFileNameChars = [.. Path.GetInvalidFileNameChars()];
 
     private readonly string _rootDirectory;
@@ -64,7 +65,9 @@ public sealed class FileSystemStorage
 
         var fullRoot = Path.GetFullPath(rootDirectory.Trim());
         _rootDirectory = TrimTrailingDirectorySeparator(fullRoot);
+#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
         _rootWithSeparator = _rootDirectory.EndsWith(Path.DirectorySeparatorChar)
+#pragma warning restore MA0001
             ? _rootDirectory
             : _rootDirectory + Path.DirectorySeparatorChar;
     }
@@ -245,7 +248,7 @@ public sealed class FileSystemStorage
     internal static string FormatVersion(
         long length,
         long lastWriteTimeUtcTicks) =>
-        string.Create(CultureInfo.InvariantCulture, $"\"{length:x}-{lastWriteTimeUtcTicks:x}\"");
+        $"\"{length:x}-{lastWriteTimeUtcTicks:x}\"";
 
     internal static bool MatchesTag(
         string actual,
@@ -294,8 +297,7 @@ public sealed class FileSystemStorage
         return new StorageWriteReceipt(normalizedKey, version);
     }
 
-    private static string CreatePartialPath(string targetPath) =>
-        string.Concat(targetPath, ".", Guid.NewGuid().ToString("N"), ".partial");
+    private static string CreatePartialPath(string targetPath) => $"{targetPath}.{Guid.NewGuid():N}.partial";
 
     [SuppressMessage(
         "Security",
@@ -518,7 +520,7 @@ public sealed class FileSystemStorage
         {
             throw new StorageException(
                 StorageError.NotFound,
-                "The requested object was not found.",
+                ObjectNotFoundMessage,
                 StoreName,
                 normalizedKey,
                 ex);
@@ -753,7 +755,7 @@ public sealed class FileSystemStorage
             {
                 throw new StorageException(
                     StorageError.NotFound,
-                    "The requested object was not found.",
+                    ObjectNotFoundMessage,
                     StoreName,
                     normalizedKey);
             }
@@ -805,7 +807,7 @@ public sealed class FileSystemStorage
                 {
                     throw new StorageException(
                         StorageError.NotFound,
-                        "The requested object was not found.",
+                        ObjectNotFoundMessage,
                         StoreName,
                         normalizedKey);
                 }
@@ -847,7 +849,7 @@ public sealed class FileSystemStorage
             ValidateMissingLeafNotDirectoryOrLink(normalizedKey, candidatePath);
             throw new StorageException(
                 StorageError.NotFound,
-                "The requested object was not found.",
+                ObjectNotFoundMessage,
                 StoreName,
                 normalizedKey);
         }

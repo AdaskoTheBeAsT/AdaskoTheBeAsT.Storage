@@ -11,6 +11,7 @@ namespace AdaskoTheBeAsT.Storage.AzureBlob;
 /// <summary>Abstraction over Azure Blob Storage container operations for testability and streaming I/O.</summary>
 public interface IBlobStorageClient
 {
+#pragma warning disable S107 // Public interface contract for Azure Blob upload parameters.
     Task<BlobContentInfo> UploadAsync(
         string blobName,
         Stream source,
@@ -21,6 +22,7 @@ public interface IBlobStorageClient
         IReadOnlyDictionary<string, string>? metadata,
         IProgress<long>? progress,
         CancellationToken cancellationToken = default);
+#pragma warning restore S107
 
     Task<BlobDownloadStreamingResult> OpenDownloadAsync(
         string blobName,

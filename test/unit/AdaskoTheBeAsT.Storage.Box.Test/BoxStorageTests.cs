@@ -20,7 +20,8 @@ namespace AdaskoTheBeAsT.Storage.Box.Test;
 
 public sealed class BoxStorageTests
 {
-    private static readonly string GuidKey = new Guid("11111111-2222-3333-4444-555555555555").ToString("N");
+    private static readonly string GuidKey =
+        new Guid(0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55).ToString("N");
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -56,7 +57,9 @@ public sealed class BoxStorageTests
 
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var payload = "hello box"u8.ToArray();
         await using var stream = new MemoryStream(payload);
@@ -152,7 +155,9 @@ public sealed class BoxStorageTests
 
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         await using var stream = new MemoryStream(payload);
         var storage = new BoxStorage(
@@ -216,7 +221,9 @@ public sealed class BoxStorageTests
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var failHttp = new HttpClient(failHandler);
+#pragma warning restore IDISP014
 
         var storage = new BoxStorage(
             failHttp,
@@ -249,7 +256,9 @@ public sealed class BoxStorageTests
                   }
                 }
                 """)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var evilHttp = new HttpClient(evilHandler);
+#pragma warning restore IDISP014
         var evilStorage = new BoxStorage(
             evilHttp,
             new BoxStorageOptions
@@ -332,7 +341,9 @@ public sealed class BoxStorageTests
             ok.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             return Task.FromResult(ok);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new BoxStorage(
             http,
@@ -382,7 +393,9 @@ public sealed class BoxStorageTests
         using var handler = new DelegateHandler((
             _,
             _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         Action nonNumeric = () => _ = new BoxStorage(
             http,

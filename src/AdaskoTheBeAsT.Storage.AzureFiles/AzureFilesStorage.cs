@@ -137,7 +137,7 @@ public sealed class AzureFilesStorage
         }
     }
 
-    private static async Task UploadRangesAsync(
+    private static Task UploadRangesAsync(
         ShareFileClient temporary,
         Stream source,
         long length,
@@ -147,32 +147,31 @@ public sealed class AzureFilesStorage
         if (length == 0)
         {
             progress?.Report(0);
-            return;
+            return Task.CompletedTask;
         }
 
-        await StorageStreamHelper.WriteChunksAsync(
-                source,
-                length,
-                ChunkSize,
-                async (
-                    offset,
-                    chunk,
-                    _,
-                    ct) =>
+        return StorageStreamHelper.WriteChunksAsync(
+            source,
+            length,
+            ChunkSize,
+            async (
+                offset,
+                chunk,
+                _,
+                ct) =>
+            {
+                var body = new MemoryStream(chunk.Array!, chunk.Offset, chunk.Count, writable: false);
+                await using (body.ConfigureAwait(false))
                 {
-                    var body = new MemoryStream(chunk.Array!, chunk.Offset, chunk.Count, writable: false);
-                    await using (body.ConfigureAwait(false))
-                    {
-                        await temporary.UploadRangeAsync(
-                                new HttpRange(offset, chunk.Count),
-                                body,
-                                cancellationToken: ct)
-                            .ConfigureAwait(false);
-                    }
-                },
-                progress,
-                cancellationToken)
-            .ConfigureAwait(false);
+                    await temporary.UploadRangeAsync(
+                            new HttpRange(offset, chunk.Count),
+                            body,
+                            cancellationToken: ct)
+                        .ConfigureAwait(false);
+                }
+            },
+            progress,
+            cancellationToken);
     }
 
     private static Task CleanupTemporaryAsync(
@@ -197,12 +196,7 @@ public sealed class AzureFilesStorage
             return download.ContentLength;
         }
 
-        if (rawContentLength.HasValue)
-        {
-            return rawContentLength.Value;
-        }
-
-        return download.Content.CanSeek ? download.Content.Length : null;
+        return rawContentLength ?? (download.Content.CanSeek ? download.Content.Length : null);
     }
 
     private static bool MatchesTag(
@@ -223,8 +217,7 @@ public sealed class AzureFilesStorage
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
         var fullKey = StorageObjectKeyValidator.ApplyPrefix(_keyPrefix, normalizedKey);
         var (parentDirectory, leafName) = ResolveParentDirectory(fullKey);
-        var temporary = parentDirectory.GetFileClient(
-            string.Create(CultureInfo.InvariantCulture, $"{leafName}.{Guid.NewGuid():N}.partial"));
+        var temporary = parentDirectory.GetFileClient($"{leafName}.{Guid.NewGuid():N}.partial");
 
         await CreateTemporaryFileAsync(temporary, request, normalizedKey, cancellationToken).ConfigureAwait(false);
 
@@ -243,7 +236,7 @@ public sealed class AzureFilesStorage
                 .ConfigureAwait(false);
             using var rawResponse = rename.GetRawResponse();
             var etag = rawResponse.Headers.ETag;
-            return new StorageWriteReceipt(normalizedKey, etag.HasValue ? etag.Value.ToString("H") : null);
+            return new StorageWriteReceipt(normalizedKey, etag?.ToString("H"));
         }
         catch (RequestFailedException ex)
         {

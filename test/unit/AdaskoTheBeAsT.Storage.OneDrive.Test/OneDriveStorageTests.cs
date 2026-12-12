@@ -70,7 +70,9 @@ public sealed class OneDriveStorageTests
 
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var payload = new byte[FragmentSize + 9];
         await using var stream = new MemoryStream(payload);
@@ -129,7 +131,9 @@ public sealed class OneDriveStorageTests
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new OneDriveStorage(http, _ => ValueTask.FromResult("tok"));
         await using var stream = new MemoryStream("abc"u8.ToArray());
@@ -144,7 +148,9 @@ public sealed class OneDriveStorageTests
                 _,
                 _) =>
             Task.FromResult(Reply(HttpStatusCode.OK, """{"uploadUrl":"http://insecure.example/upload"}""")));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var httpBadUrl = new HttpClient(badHandler);
+#pragma warning restore IDISP014
         var badStorage = new OneDriveStorage(httpBadUrl, _ => ValueTask.FromResult("tok"));
         await using var stream2 = new MemoryStream("abc"u8.ToArray());
         Func<Task> badAct = async () => await badStorage.WriteAsync(
@@ -214,7 +220,9 @@ public sealed class OneDriveStorageTests
             ok.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             return Task.FromResult(ok);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new OneDriveStorage(http, _ => ValueTask.FromResult("od-token"));
 
@@ -276,7 +284,9 @@ public sealed class OneDriveStorageTests
                 : "drive-bob";
             return Task.FromResult(Reply(HttpStatusCode.OK, $$"""{"id":"{{id}}"}"""));
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var resolver = new OneDriveDriveResolver(http, new StaticCredential("tok"));
         (await resolver.ResolveMeDriveIdAsync(Token)).Should().Be("drive-me");
@@ -285,7 +295,9 @@ public sealed class OneDriveStorageTests
         using var dirtyHandler = new Transport((
             _,
             _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var dirtyHttp = new HttpClient(dirtyHandler);
+#pragma warning restore IDISP014
         dirtyHttp.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "leaked");
         var dirtyStorage = new OneDriveStorage(dirtyHttp, _ => ValueTask.FromResult("tok"));
         Func<Task> dirtyAct = async () =>

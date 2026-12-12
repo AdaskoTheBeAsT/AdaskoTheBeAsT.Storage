@@ -145,7 +145,9 @@ public sealed class OneDriveStorageSteps : IDisposable
                     }));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
     }
 
     [Given("a OneDrive WireMock server configured for multi-fragment 5 MiB upload")]
@@ -193,7 +195,9 @@ public sealed class OneDriveStorageSteps : IDisposable
                     }));
 
         _httpClient?.Dispose();
+#pragma warning disable IDISP014 // Per-scenario test HttpClient wraps ephemeral WireMock handler.
         _httpClient = new HttpClient(new WireMockForwardingHandler(new Uri(_server.Url!)));
+#pragma warning restore IDISP014
         _storage = new OneDriveStorage(_httpClient, _ => ValueTask.FromResult("od-tok"));
     }
 

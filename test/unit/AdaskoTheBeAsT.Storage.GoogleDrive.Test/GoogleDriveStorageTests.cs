@@ -53,7 +53,7 @@ public sealed class GoogleDriveStorageTests
                     request.Content!.Headers.ContentRange!.ToString()
                         .Should()
                         .Be(string.Create(CultureInfo.InvariantCulture, $"bytes 0-{PartSize - 1}/{PartSize + 3}"));
-                    return new HttpResponseMessage((HttpStatusCode)308)
+                    return new HttpResponseMessage(HttpStatusCode.PermanentRedirect)
                     {
                         Headers =
                         {
@@ -77,7 +77,9 @@ public sealed class GoogleDriveStorageTests
                     return Reply("""{"id":"drive-id"}""");
             }
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new GoogleDriveStorage(http, TestAccessTokenAsync, "folder-1");
         await using var data = new MemoryStream(new byte[PartSize + 3]);
@@ -155,7 +157,9 @@ public sealed class GoogleDriveStorageTests
             ok.Content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return Task.FromResult(ok);
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var storage = new GoogleDriveStorage(http, _ => ValueTask.FromResult("gd-token"), "folder-1");
 

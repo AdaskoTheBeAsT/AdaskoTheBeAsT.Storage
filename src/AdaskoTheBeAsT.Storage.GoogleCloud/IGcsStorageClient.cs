@@ -11,6 +11,7 @@ namespace AdaskoTheBeAsT.Storage.GoogleCloud;
 /// <summary>Abstraction over Google Cloud Storage operations for testability and streaming I/O.</summary>
 public interface IGcsStorageClient : IDisposable
 {
+#pragma warning disable S107 // Public interface contract for Google Cloud Storage upload parameters.
     Task<GcsObject> UploadObjectAsync(
         string bucket,
         string objectName,
@@ -20,6 +21,7 @@ public interface IGcsStorageClient : IDisposable
         UploadObjectOptions? options,
         IProgress<long>? progress,
         CancellationToken cancellationToken = default);
+#pragma warning restore S107
 
     Task<GcsObject> GetObjectAsync(
         string bucket,

@@ -13,9 +13,11 @@ public interface ISharePointStorageClient
         string itemId,
         CancellationToken cancellationToken = default);
 
+#pragma warning disable CC0072 // IAsyncEnumerable<T> methods conventionally use the Async suffix.
     IAsyncEnumerable<SharePointItem> ListAsync(
         string folderId = "root",
         CancellationToken cancellationToken = default);
+#pragma warning restore CC0072
 
     Task<SharePointDownload> OpenDownloadAsync(
         string itemId,

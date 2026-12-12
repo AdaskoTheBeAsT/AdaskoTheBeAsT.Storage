@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -43,8 +42,7 @@ public sealed class OAuthStorageTransport(
             return value;
         }
 
-        throw new InvalidDataException(
-            string.Create(CultureInfo.InvariantCulture, $"The provider response did not contain '{name}'."));
+        throw new InvalidDataException($"The provider response did not contain '{name}'.");
     }
 
     public async Task<HttpResponseMessage> SendAsync(

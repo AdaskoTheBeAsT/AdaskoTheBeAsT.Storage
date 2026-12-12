@@ -58,9 +58,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                 {
                     throw new StorageException(
                         StorageError.IoFailure,
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"Unable to ensure SMB directory '{relativePath}': {status}."),
+                        $"Unable to ensure SMB directory '{relativePath}': {status}.",
                         storeName: options.StoreName);
                 }
 
@@ -90,9 +88,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                 {
                     throw new StorageException(
                         StorageError.IoFailure,
-                        string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"Unable to create SMB file '{relativePath}': {status}."),
+                        $"Unable to create SMB file '{relativePath}': {status}.",
                         storeName: options.StoreName);
                 }
 
@@ -186,7 +182,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                ?? addresses.FirstOrDefault()
                ?? throw new StorageException(
                    StorageError.Unavailable,
-                   string.Create(CultureInfo.InvariantCulture, $"Unable to resolve SMB host '{host}'."),
+                   $"Unable to resolve SMB host '{host}'.",
                    storeName: storeName);
     }
 
@@ -230,7 +226,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
             client.Disconnect();
             throw new StorageException(
                 StorageError.Unauthorized,
-                string.Create(CultureInfo.InvariantCulture, $"SMB login failed with status {loginStatus}."),
+                $"SMB login failed with status {loginStatus}.",
                 storeName: options.StoreName);
         }
 
@@ -242,9 +238,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
             client.Disconnect();
             throw new StorageException(
                 StorageError.Unavailable,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Unable to connect to SMB share '{options.ShareName}': {treeStatus}."),
+                $"Unable to connect to SMB share '{options.ShareName}': {treeStatus}.",
                 storeName: options.StoreName);
         }
 
@@ -252,7 +246,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
         _fileStore = store;
     }
 
-    private ISmbReadFile? OpenReadFileSynchronously(
+    private Smb2ReadFile? OpenReadFileSynchronously(
         string relativePath,
         CancellationToken token)
     {
@@ -278,9 +272,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
         {
             throw new StorageException(
                 StorageError.IoFailure,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Unable to open SMB file '{relativePath}' for reading: {status}."),
+                $"Unable to open SMB file '{relativePath}' for reading: {status}.",
                 storeName: options.StoreName);
         }
 
@@ -295,9 +287,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
             {
                 throw new StorageException(
                     StorageError.IoFailure,
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Unable to query SMB file length for '{relativePath}': {infoStatus}."),
+                    $"Unable to query SMB file length for '{relativePath}': {infoStatus}.",
                     storeName: options.StoreName);
             }
 
@@ -337,9 +327,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
         {
             throw new StorageException(
                 StorageError.IoFailure,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Unable to open SMB file '{relativePath}' for deletion: {status}."),
+                $"Unable to open SMB file '{relativePath}' for deletion: {status}.",
                 storeName: options.StoreName);
         }
 
@@ -355,9 +343,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
             {
                 throw new StorageException(
                     StorageError.IoFailure,
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Unable to mark SMB file '{relativePath}' for deletion: {deleteStatus}."),
+                    $"Unable to mark SMB file '{relativePath}' for deletion: {deleteStatus}.",
                     storeName: options.StoreName);
             }
         }
@@ -434,7 +420,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                     {
                         throw new StorageException(
                             StorageError.IoFailure,
-                            string.Create(CultureInfo.InvariantCulture, $"SMB flush failed: {status}."),
+                            $"SMB flush failed: {status}.",
                             storeName: storeName);
                     }
                 },
@@ -458,9 +444,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                     {
                         throw new StorageException(
                             StorageError.AlreadyExists,
-                            string.Create(
-                                CultureInfo.InvariantCulture,
-                                $"Destination file '{destinationRelativePath}' already exists on the SMB share."),
+                            $"Destination file '{destinationRelativePath}' already exists on the SMB share.",
                             storeName: storeName);
                     }
 
@@ -468,9 +452,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                     {
                         throw new StorageException(
                             StorageError.IoFailure,
-                            string.Create(
-                                CultureInfo.InvariantCulture,
-                                $"SMB rename to '{destinationRelativePath}' failed: {status}."),
+                            $"SMB rename to '{destinationRelativePath}' failed: {status}.",
                             storeName: storeName);
                     }
                 },
@@ -492,7 +474,7 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
                     {
                         throw new StorageException(
                             StorageError.IoFailure,
-                            string.Create(CultureInfo.InvariantCulture, $"SMB close failed: {status}."),
+                            $"SMB close failed: {status}.",
                             storeName: storeName);
                     }
                 },

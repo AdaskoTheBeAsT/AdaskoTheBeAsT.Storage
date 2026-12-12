@@ -76,7 +76,9 @@ public sealed class AzureFilesStorageTests
                 },
             };
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var directory = new ShareDirectoryClient(
             new Uri("https://example.file.core.windows.net/share/incoming"),
@@ -184,7 +186,9 @@ public sealed class AzureFilesStorageTests
                     Content = okContent,
                 });
         });
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using var http = new HttpClient(handler);
+#pragma warning restore IDISP014
 
         var directory = new ShareDirectoryClient(
             new Uri("https://example.file.core.windows.net/share/incoming"),
