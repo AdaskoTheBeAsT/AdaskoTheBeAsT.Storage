@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <Platforms>AnyCPU;x64</Platforms>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <PackageId>AdaskoTheBeAsT.Storage.WebDav</PackageId>
+    <Title>AdaskoTheBeAsT.Storage.WebDav</Title>
+    <Description>WebDAV (RFC 4918) storage provider for AdaskoTheBeAsT.Storage with atomic PUT+MOVE writes and HTTP Range/ETag reads.</Description>
+    <PackageTags>storage;webdav;nextcloud;owncloud;nas;streaming</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.Extensions.Http" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Microsoft.Extensions.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AdaskoTheBeAsT.Storage.Abstractions\AdaskoTheBeAsT.Storage.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

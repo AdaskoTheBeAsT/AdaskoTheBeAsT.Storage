@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <Platforms>AnyCPU;x64</Platforms>
+    <Nullable>enable</Nullable>
+    <IsPackable>true</IsPackable>
+    <PackageId>AdaskoTheBeAsT.Storage.Box</PackageId>
+    <Title>AdaskoTheBeAsT.Storage.Box</Title>
+    <Description>Box streaming read (with secure 302 CDN redirect) and direct/chunked SHA-1 write storage provider for AdaskoTheBeAsT.Storage.</Description>
+    <PackageTags>storage;box;streaming;oauth;cloud</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <PackageReference Include="Microsoft.Extensions.Http" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="Microsoft.Extensions.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AdaskoTheBeAsT.Storage.Abstractions\AdaskoTheBeAsT.Storage.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

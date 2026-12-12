@@ -1,0 +1,90 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/.github/">
+    <File Path=".github/CODEOWNERS" />
+  </Folder>
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/ci.yml" />
+    <File Path=".github/workflows/integration-tests.yml" />
+  </Folder>
+  <Folder Name="/.props/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="coverage.settings.xml" />
+    <File Path="DeterministicBuild.targets" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="format.ps1" />
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+    <File Path="SecurityCodeScan.config.yml" />
+    <File Path="SonarQube.Analysis.xml" />
+    <File Path="stylecop.json" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/AdaskoTheBeAsT.Storage.Abstractions/AdaskoTheBeAsT.Storage.Abstractions.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Artifactory/AdaskoTheBeAsT.Storage.Artifactory.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.AwsS3/AdaskoTheBeAsT.Storage.AwsS3.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.AzureBlob/AdaskoTheBeAsT.Storage.AzureBlob.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.AzureFiles/AdaskoTheBeAsT.Storage.AzureFiles.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Box/AdaskoTheBeAsT.Storage.Box.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Dropbox/AdaskoTheBeAsT.Storage.Dropbox.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.FileSystem/AdaskoTheBeAsT.Storage.FileSystem.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Ftp/AdaskoTheBeAsT.Storage.Ftp.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.GoogleCloud/AdaskoTheBeAsT.Storage.GoogleCloud.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.GoogleDrive/AdaskoTheBeAsT.Storage.GoogleDrive.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.NuGet/AdaskoTheBeAsT.Storage.NuGet.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.OneDrive/AdaskoTheBeAsT.Storage.OneDrive.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Sftp/AdaskoTheBeAsT.Storage.Sftp.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.SharePoint/AdaskoTheBeAsT.Storage.SharePoint.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.Smb/AdaskoTheBeAsT.Storage.Smb.csproj" />
+    <Project Path="src/AdaskoTheBeAsT.Storage.WebDav/AdaskoTheBeAsT.Storage.WebDav.csproj" />
+  </Folder>
+  <Folder Name="/test/" />
+  <Folder Name="/test/.props/">
+    <File Path="test/Directory.Build.props" />
+    <File Path="test/integ/Directory.Build.props" />
+  </Folder>
+  <Folder Name="/test/unit/">
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Abstractions.Test/AdaskoTheBeAsT.Storage.Abstractions.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Artifactory.Test/AdaskoTheBeAsT.Storage.Artifactory.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.AwsS3.Test/AdaskoTheBeAsT.Storage.AwsS3.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.AzureBlob.Test/AdaskoTheBeAsT.Storage.AzureBlob.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.AzureFiles.Test/AdaskoTheBeAsT.Storage.AzureFiles.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Box.Test/AdaskoTheBeAsT.Storage.Box.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Dropbox.Test/AdaskoTheBeAsT.Storage.Dropbox.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.FileSystem.Test/AdaskoTheBeAsT.Storage.FileSystem.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Ftp.Test/AdaskoTheBeAsT.Storage.Ftp.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.GoogleCloud.Test/AdaskoTheBeAsT.Storage.GoogleCloud.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.GoogleDrive.Test/AdaskoTheBeAsT.Storage.GoogleDrive.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.NuGet.Test/AdaskoTheBeAsT.Storage.NuGet.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.OneDrive.Test/AdaskoTheBeAsT.Storage.OneDrive.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Sftp.Test/AdaskoTheBeAsT.Storage.Sftp.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.SharePoint.Test/AdaskoTheBeAsT.Storage.SharePoint.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.Smb.Test/AdaskoTheBeAsT.Storage.Smb.Test.csproj" />
+    <Project Path="test/unit/AdaskoTheBeAsT.Storage.WebDav.Test/AdaskoTheBeAsT.Storage.WebDav.Test.csproj" />
+  </Folder>
+  <Folder Name="/test/integ/">
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Artifactory.IntegrationTest/AdaskoTheBeAsT.Storage.Artifactory.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.AwsS3.IntegrationTest/AdaskoTheBeAsT.Storage.AwsS3.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.AzureBlob.IntegrationTest/AdaskoTheBeAsT.Storage.AzureBlob.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.AzureFiles.IntegrationTest/AdaskoTheBeAsT.Storage.AzureFiles.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Box.IntegrationTest/AdaskoTheBeAsT.Storage.Box.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Dropbox.IntegrationTest/AdaskoTheBeAsT.Storage.Dropbox.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.FileSystem.IntegrationTest/AdaskoTheBeAsT.Storage.FileSystem.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Ftp.IntegrationTest/AdaskoTheBeAsT.Storage.Ftp.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.GoogleCloud.IntegrationTest/AdaskoTheBeAsT.Storage.GoogleCloud.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.GoogleDrive.IntegrationTest/AdaskoTheBeAsT.Storage.GoogleDrive.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.NuGet.IntegrationTest/AdaskoTheBeAsT.Storage.NuGet.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.OneDrive.IntegrationTest/AdaskoTheBeAsT.Storage.OneDrive.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Sftp.IntegrationTest/AdaskoTheBeAsT.Storage.Sftp.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.SharePoint.IntegrationTest/AdaskoTheBeAsT.Storage.SharePoint.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.Smb.IntegrationTest/AdaskoTheBeAsT.Storage.Smb.IntegrationTest.csproj" />
+    <Project Path="test/integ/AdaskoTheBeAsT.Storage.WebDav.IntegrationTest/AdaskoTheBeAsT.Storage.WebDav.IntegrationTest.csproj" />
+  </Folder>
+</Solution>

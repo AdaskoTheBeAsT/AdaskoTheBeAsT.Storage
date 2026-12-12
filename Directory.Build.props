@@ -1,0 +1,71 @@
+<Project>
+
+  <PropertyGroup Label="Package">
+    <Version>1.0.0</Version>
+    <Authors>AdaskoTheBeAsT</Authors>
+    <Company>AdaskoTheBeAsT</Company>
+    <Product>AdaskoTheBeAsT.Storage</Product>
+    <Description>Segregated, streaming-first storage abstractions (IReadStorage, IWriteStorage, ILocalFileStorage, IObjectTagStorage, IServerSideCopyStorage, IPresignedUploadStorage, composite fan-out and failover) and 16 modular provider packages for .NET.</Description>
+    <Copyright>Copyright © AdaskoTheBeAsT. All rights Reserved</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/AdaskoTheBeAsT/AdaskoTheBeAsT.Storage</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/AdaskoTheBeAsT/AdaskoTheBeAsT.Storage</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>false</IsPackable>
+    <LangVersion>15.0</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Based on article https://www.thomaslevesque.com/2017/09/18/common-msbuild-properties-and-items-with-directory-build-props/ -->
+  <ItemGroup>
+    <PackageReference Include="AdaskoTheBeAsT.AsyncFixer" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.Asyncify" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.CodeCracker.CSharp" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.ConcurrencyLab.ParallelChecker" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.IDisposableAnalyzers" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.Puma.Security.Rules.2022" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.ReflectionAnalyzer" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="AdaskoTheBeAsT.SecurityCodeScan.VS2022" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Roslynator.Analyzers" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Roslynator.CodeAnalysis.Analyzers" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="Roslynator.Formatting.Analyzers" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="SonarAnalyzer.CSharp" PrivateAssets="all"
+                      ExcludeAssets="runtime" />
+    <PackageReference Include="StyleCop.Analyzers" PrivateAssets="all" ExcludeAssets="runtime" />
+
+    <!-- Common StyleCop configuration -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)stylecop.json" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)SecurityCodeScan.config.yml" />
+  </ItemGroup>
+
+</Project>

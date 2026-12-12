@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+    <Platforms>AnyCPU;x64</Platforms>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CA2000;S1118</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="WireMock.Net" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\AdaskoTheBeAsT.Storage.WebDav\AdaskoTheBeAsT.Storage.WebDav.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\WireMockForwardingHandler.cs" Link="Shared\WireMockForwardingHandler.cs" />
+    <Compile Include="..\Shared\ContainerTestGuard.cs" Link="Shared\ContainerTestGuard.cs" />
+    <Compile Include="..\Shared\ContainerTestHooks.cs" Link="Shared\ContainerTestHooks.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="xunit.runner.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
