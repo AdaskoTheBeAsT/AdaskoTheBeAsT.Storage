@@ -1,0 +1,49 @@
+name: Messaging Integration Tests (Reqnroll + Testcontainers)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 0"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/integ/**"
+      - ".github/workflows/integration-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  broker-integration-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - test/integ/AdaskoTheBeAsT.Messaging.AzureServiceBus.IntegrationTest/AdaskoTheBeAsT.Messaging.AzureServiceBus.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.AzureStorageQueue.IntegrationTest/AdaskoTheBeAsT.Messaging.AzureStorageQueue.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.AzureEventHubs.IntegrationTest/AdaskoTheBeAsT.Messaging.AzureEventHubs.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.AwsSqs.IntegrationTest/AdaskoTheBeAsT.Messaging.AwsSqs.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.AwsSns.IntegrationTest/AdaskoTheBeAsT.Messaging.AwsSns.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.AwsEventBridge.IntegrationTest/AdaskoTheBeAsT.Messaging.AwsEventBridge.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.GoogleCloudPubSub.IntegrationTest/AdaskoTheBeAsT.Messaging.GoogleCloudPubSub.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.Kafka.IntegrationTest/AdaskoTheBeAsT.Messaging.Kafka.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.RabbitMq.IntegrationTest/AdaskoTheBeAsT.Messaging.RabbitMq.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.RabbitMq.Streams.IntegrationTest/AdaskoTheBeAsT.Messaging.RabbitMq.Streams.IntegrationTest.csproj
+          - test/integ/AdaskoTheBeAsT.Messaging.Webhook.IntegrationTest/AdaskoTheBeAsT.Messaging.Webhook.IntegrationTest.csproj
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Run Reqnroll integration suite
+        env:
+          MESSAGING_RUN_CONTAINER_TESTS: "true"
+        run: dotnet test ${{ matrix.project }} --configuration Release
