@@ -35,20 +35,15 @@ public static class GoogleDriveStorageServiceCollectionExtensions
 
         var httpClientName = HttpClientPrefix + options.StoreName;
         services.AddHttpClient(httpClientName)
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseCookies = false,
-            });
+            .ConfigurePrimaryHttpMessageHandler(static () => HttpStorageHelper.CreateSafeHttpHandler());
 
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
-            var tokenProvider = accessTokenFactory(provider)
-                                ?? throw new InvalidOperationException(
-                                    "The Google Drive access token factory returned null.");
-            return new GoogleDriveStorage(client, tokenProvider, options);
-        });
+        return services.AddOAuthHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName),
+            accessTokenFactory,
+            (
+                client,
+                tokenProvider) => new GoogleDriveStorage(client, tokenProvider, options),
+            "Google Drive");
     }
 
     public static IServiceCollection AddStorageGoogleDrive(
@@ -65,14 +60,12 @@ public static class GoogleDriveStorageServiceCollectionExtensions
         configure?.Invoke(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.StoreName);
 
-        return services.AddStorageStore(provider =>
-        {
-            var client = httpClientFactory(provider)
-                         ?? throw new InvalidOperationException("The Google Drive HttpClient factory returned null.");
-            var tokenProvider = accessTokenFactory(provider)
-                                ?? throw new InvalidOperationException(
-                                    "The Google Drive access token factory returned null.");
-            return new GoogleDriveStorage(client, tokenProvider, options);
-        });
+        return services.AddOAuthHttpStorageStore(
+            httpClientFactory,
+            accessTokenFactory,
+            (
+                client,
+                tokenProvider) => new GoogleDriveStorage(client, tokenProvider, options),
+            "Google Drive");
     }
 }

@@ -20,12 +20,10 @@ public static class ArtifactoryStorageServiceCollectionExtensions
 
         var httpClientName = HttpClientPrefix + options.StoreName.Trim();
         RegisterSafeHttpClient(services, httpClientName);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
-            return new ArtifactoryStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName),
+            client => new ArtifactoryStorage(client, options),
+            nameof(Artifactory));
     }
 
     public static IServiceCollection AddStorageArtifactory(
@@ -40,44 +38,30 @@ public static class ArtifactoryStorageServiceCollectionExtensions
             ? HttpClientPrefix + Guid.NewGuid().ToString("N")
             : HttpClientPrefix + httpClientName.Trim();
         RegisterSafeHttpClient(services, resolvedClientName);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(resolvedClientName);
-            var options = optionsFactory(provider)
-                          ?? throw new InvalidOperationException(
-                              "The Artifactory storage options factory returned null.");
-            return new ArtifactoryStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(resolvedClientName),
+            optionsFactory,
+            static (
+                client,
+                options) => new ArtifactoryStorage(client, options),
+            nameof(Artifactory));
     }
 
     public static IServiceCollection AddStorageArtifactory(
         this IServiceCollection services,
         Func<IServiceProvider, HttpClient> httpClientFactory,
-        Func<IServiceProvider, ArtifactoryStorageOptions> optionsFactory)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(httpClientFactory);
-        ArgumentNullException.ThrowIfNull(optionsFactory);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = httpClientFactory(provider)
-                         ?? throw new InvalidOperationException("The Artifactory HttpClient factory returned null.");
-            var options = optionsFactory(provider)
-                          ?? throw new InvalidOperationException(
-                              "The Artifactory storage options factory returned null.");
-            return new ArtifactoryStorage(client, options);
-        });
-    }
+        Func<IServiceProvider, ArtifactoryStorageOptions> optionsFactory) =>
+        services.AddHttpStorageStore(
+            httpClientFactory,
+            optionsFactory,
+            static (
+                client,
+                options) => new ArtifactoryStorage(client, options),
+            nameof(Artifactory));
 
     private static void RegisterSafeHttpClient(
         IServiceCollection services,
         string name) =>
         services.AddHttpClient(name)
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseCookies = false,
-            });
+            .ConfigurePrimaryHttpMessageHandler(static () => HttpStorageHelper.CreateSafeHttpHandler());
 }

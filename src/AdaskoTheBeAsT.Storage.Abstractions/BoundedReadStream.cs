@@ -9,27 +9,13 @@ namespace AdaskoTheBeAsT.Storage.Abstractions;
 public sealed class BoundedReadStream(
     Stream inner,
     long remaining,
-    bool leaveOpen = false) : Stream
+    bool leaveOpen = false) : NonSeekableReadStream
 {
     private readonly Stream _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 
     private long _remaining = remaining >= 0
         ? remaining
         : throw new ArgumentOutOfRangeException(nameof(remaining));
-
-    public override bool CanRead => true;
-
-    public override bool CanSeek => false;
-
-    public override bool CanWrite => false;
-
-    public override long Length => throw new NotSupportedException();
-
-    public override long Position
-    {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
-    }
 
     public override int Read(
         byte[] buffer,
@@ -78,31 +64,6 @@ public sealed class BoundedReadStream(
         _remaining -= read;
         return read;
     }
-
-    public override Task<int> ReadAsync(
-        byte[] buffer,
-        int offset,
-        int count,
-        CancellationToken cancellationToken)
-    {
-        ValidateBufferArguments(buffer, offset, count);
-        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-    }
-
-    public override void Flush() => throw new NotSupportedException();
-
-    public override long Seek(
-        long offset,
-        SeekOrigin origin) =>
-        throw new NotSupportedException();
-
-    public override void SetLength(long value) => throw new NotSupportedException();
-
-    public override void Write(
-        byte[] buffer,
-        int offset,
-        int count) =>
-        throw new NotSupportedException();
 
     public override async ValueTask DisposeAsync()
     {

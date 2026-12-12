@@ -113,4 +113,37 @@ public static class StorageObjectKeyValidator
             ? normalizedKey
             : string.Concat(prefixWithSlash, normalizedKey);
     }
+
+    public static string NormalizeAbsoluteDirectory(
+        string value,
+        string providerName,
+        string? paramName = null)
+    {
+        var resolvedParamName = paramName ?? nameof(value);
+        if (value is null)
+        {
+            throw new ArgumentNullException(resolvedParamName);
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException("Value cannot be empty or whitespace.", resolvedParamName);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
+        if (!value.StartsWith('/')
+#pragma warning restore MA0001
+            || value.Contains('\0', StringComparison.Ordinal)
+            || value.Contains('\\', StringComparison.Ordinal)
+            || value.Split('/')
+                .Any(static segment =>
+                    string.Equals(segment, ".", StringComparison.Ordinal)
+                    || string.Equals(segment, "..", StringComparison.Ordinal)))
+        {
+            throw new ArgumentException($"Configure a private absolute {providerName} directory.", resolvedParamName);
+        }
+
+        return value.TrimEnd('/');
+    }
 }

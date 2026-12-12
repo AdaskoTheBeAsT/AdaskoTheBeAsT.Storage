@@ -20,9 +20,7 @@ namespace AdaskoTheBeAsT.Storage.OneDrive;
 /// Streams 5 MiB Graph upload session fragments without leaking bearer tokens to preauthenticated URLs, follows preauthenticated
 /// download redirects safely with byte-range and ETag support, and rolls back by drive item ID and ETag.
 /// </summary>
-public sealed class OneDriveStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class OneDriveStorage : ReadWriteStorageBase
 {
 #pragma warning disable S1075 // Official Microsoft Graph v1.0 endpoint.
     private const string GraphRoot = "https://graph.microsoft.com/v1.0/";
@@ -60,11 +58,11 @@ public sealed class OneDriveStorage
     {
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(OneDrive);
+    public override string ProviderName => nameof(OneDrive);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -80,7 +78,7 @@ public sealed class OneDriveStorage
         return ParseMetadata(json.RootElement, itemId);
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -114,23 +112,7 @@ public sealed class OneDriveStorage
             .ConfigureAwait(false);
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -160,6 +142,47 @@ public sealed class OneDriveStorage
             var token = await credential.GetTokenAsync(GraphTokenContext, cancellationToken).ConfigureAwait(false);
             return token.Token;
         };
+    }
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        EnsureCleanClientHeaders();
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var uploadUrl = await CreateUploadSessionAsync(key, request.Overwrite, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            StorageWriteReceipt? receipt = null;
+            await StorageStreamHelper.WriteChunksAsync(
+                    source,
+                    request.Length,
+                    FragmentSize,
+                    async (
+                        offset,
+                        chunk,
+                        last,
+                        ct) =>
+                    {
+                        receipt = await UploadFragmentAsync(uploadUrl, key, request.Length, offset, chunk, last, ct)
+                            .ConfigureAwait(false);
+                    },
+                    progress,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            return receipt ?? throw new InvalidDataException("OneDrive did not confirm the upload.");
+        }
+        catch (Exception error)
+        {
+            await StorageStreamHelper.CleanupAsync(ct => CancelSessionAsync(uploadUrl, ct), error)
+                .ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static Uri RequireTrustedHttpsUri(
@@ -242,47 +265,6 @@ public sealed class OneDriveStorage
         var next = await _client.SendAsync(contentRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         return (next, redirectEtag);
-    }
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        EnsureCleanClientHeaders();
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var uploadUrl = await CreateUploadSessionAsync(key, request.Overwrite, cancellationToken).ConfigureAwait(false);
-
-        try
-        {
-            StorageWriteReceipt? receipt = null;
-            await StorageStreamHelper.WriteChunksAsync(
-                    source,
-                    request.Length,
-                    FragmentSize,
-                    async (
-                        offset,
-                        chunk,
-                        last,
-                        ct) =>
-                    {
-                        receipt = await UploadFragmentAsync(uploadUrl, key, request.Length, offset, chunk, last, ct)
-                            .ConfigureAwait(false);
-                    },
-                    progress,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            return receipt ?? throw new InvalidDataException("OneDrive did not confirm the upload.");
-        }
-        catch (Exception error)
-        {
-            await StorageStreamHelper.CleanupAsync(ct => CancelSessionAsync(uploadUrl, ct), error)
-                .ConfigureAwait(false);
-            throw;
-        }
     }
 
     private async Task<Uri> CreateUploadSessionAsync(
@@ -447,30 +429,6 @@ public sealed class OneDriveStorage
 
     private void EnsureSuccessOrThrowStorageException(
         HttpResponseMessage response,
-        string objectKey)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Conflict => StorageError.AlreadyExists,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.RequestedRangeNotSatisfiable => StorageError.RangeNotSatisfiable,
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            >= HttpStatusCode.InternalServerError => StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"OneDrive request failed with HTTP {(int)response.StatusCode} for object '{objectKey}'."),
-            storeName: StoreName,
-            objectKey: objectKey);
-    }
+        string objectKey) =>
+        HttpStorageHelper.EnsureCloudDriveSuccess(response, nameof(OneDrive), StoreName, objectKey);
 }

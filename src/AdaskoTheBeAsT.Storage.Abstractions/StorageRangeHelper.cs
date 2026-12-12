@@ -64,6 +64,24 @@ public static class StorageRangeHelper
         }
     }
 
+    public static void RejectUnsupportedIfMatch(
+        StorageReadRequest request,
+        string storeName,
+        string normalizedKey,
+        string providerName)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!string.IsNullOrWhiteSpace(request.IfMatch)
+            && !string.Equals(request.IfMatch.Trim(), "*", StringComparison.Ordinal))
+        {
+            throw new StorageException(
+                StorageError.PreconditionFailed,
+                $"{providerName} storage does not track ETags to satisfy an If-Match precondition.",
+                storeName: storeName,
+                objectKey: normalizedKey);
+        }
+    }
+
     public static StorageContentRange? ParseContentRange(ContentRangeHeaderValue? header)
     {
         if (header is null

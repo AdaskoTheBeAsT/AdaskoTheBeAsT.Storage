@@ -17,9 +17,7 @@ namespace AdaskoTheBeAsT.Storage.GoogleDrive;
 /// Google Drive v3 storage backend implementing <see cref="IReadStorage"/> and <see cref="IWriteStorage"/>.
 /// Streams 8 MiB resumable uploads, supports RFC 9110 byte ranges and If-Match reads, and rolls back by trashing file IDs.
 /// </summary>
-public sealed class GoogleDriveStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class GoogleDriveStorage : ReadWriteStorageBase
 {
 #pragma warning disable S1075 // Official Google Drive v3 API endpoints.
     private const string DriveApi = "https://www.googleapis.com/drive/v3/files";
@@ -61,11 +59,11 @@ public sealed class GoogleDriveStorage
     {
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(GoogleDrive);
+    public override string ProviderName => nameof(GoogleDrive);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -92,7 +90,7 @@ public sealed class GoogleDriveStorage
             LastModified: lastModified);
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -117,23 +115,7 @@ public sealed class GoogleDriveStorage
             .ConfigureAwait(false);
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -155,6 +137,40 @@ public sealed class GoogleDriveStorage
         {
             EnsureSuccessOrThrowStorageException(response, fileId);
         }
+    }
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(_folderId);
+        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+
+        var id = await GenerateFileIdAsync(key, cancellationToken).ConfigureAwait(false);
+        var session = await InitiateResumableSessionAsync(id, key, request, cancellationToken).ConfigureAwait(false);
+
+        StorageWriteReceipt? receipt = null;
+        await StorageStreamHelper.WriteChunksAsync(
+                source,
+                request.Length,
+                ChunkSize,
+                async (
+                    offset,
+                    chunk,
+                    last,
+                    ct) =>
+                {
+                    receipt = await UploadChunkAsync(session, id, request, offset, chunk, last, ct)
+                        .ConfigureAwait(false);
+                },
+                progress,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return receipt ?? throw new InvalidDataException("Google Drive did not confirm the upload.");
     }
 
     private static string? TryReadString(
@@ -235,40 +251,6 @@ public sealed class GoogleDriveStorage
         {
             throw new InvalidDataException("Google Drive acknowledged an unexpected upload range.");
         }
-    }
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        ArgumentException.ThrowIfNullOrWhiteSpace(_folderId);
-        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-
-        var id = await GenerateFileIdAsync(key, cancellationToken).ConfigureAwait(false);
-        var session = await InitiateResumableSessionAsync(id, key, request, cancellationToken).ConfigureAwait(false);
-
-        StorageWriteReceipt? receipt = null;
-        await StorageStreamHelper.WriteChunksAsync(
-                source,
-                request.Length,
-                ChunkSize,
-                async (
-                    offset,
-                    chunk,
-                    last,
-                    ct) =>
-                {
-                    receipt = await UploadChunkAsync(session, id, request, offset, chunk, last, ct)
-                        .ConfigureAwait(false);
-                },
-                progress,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        return receipt ?? throw new InvalidDataException("Google Drive did not confirm the upload.");
     }
 
     private async Task<string> GenerateFileIdAsync(
@@ -383,30 +365,6 @@ public sealed class GoogleDriveStorage
 
     private void EnsureSuccessOrThrowStorageException(
         HttpResponseMessage response,
-        string objectKey)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Conflict => StorageError.AlreadyExists,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.RequestedRangeNotSatisfiable => StorageError.RangeNotSatisfiable,
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            >= HttpStatusCode.InternalServerError => StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Google Drive request failed with HTTP {(int)response.StatusCode} for object '{objectKey}'."),
-            storeName: StoreName,
-            objectKey: objectKey);
-    }
+        string objectKey) =>
+        HttpStorageHelper.EnsureCloudDriveSuccess(response, "Google Drive", StoreName, objectKey);
 }

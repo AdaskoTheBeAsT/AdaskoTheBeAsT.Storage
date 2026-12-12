@@ -20,12 +20,10 @@ public static class NuGetStorageServiceCollectionExtensions
 
         var httpClientName = HttpClientPrefix + options.StoreName.Trim();
         RegisterSafeHttpClient(services, httpClientName);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
-            return new NuGetStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName),
+            client => new NuGetStorage(client, options),
+            nameof(NuGet));
     }
 
     public static IServiceCollection AddStorageNuGet(
@@ -40,42 +38,30 @@ public static class NuGetStorageServiceCollectionExtensions
             ? HttpClientPrefix + Guid.NewGuid().ToString("N")
             : HttpClientPrefix + httpClientName.Trim();
         RegisterSafeHttpClient(services, resolvedClientName);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(resolvedClientName);
-            var options = optionsFactory(provider)
-                          ?? throw new InvalidOperationException("The NuGet storage options factory returned null.");
-            return new NuGetStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(resolvedClientName),
+            optionsFactory,
+            static (
+                client,
+                options) => new NuGetStorage(client, options),
+            nameof(NuGet));
     }
 
     public static IServiceCollection AddStorageNuGet(
         this IServiceCollection services,
         Func<IServiceProvider, HttpClient> httpClientFactory,
-        Func<IServiceProvider, NuGetStorageOptions> optionsFactory)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(httpClientFactory);
-        ArgumentNullException.ThrowIfNull(optionsFactory);
-
-        return services.AddStorageStore(provider =>
-        {
-            var client = httpClientFactory(provider)
-                         ?? throw new InvalidOperationException("The NuGet HttpClient factory returned null.");
-            var options = optionsFactory(provider)
-                          ?? throw new InvalidOperationException("The NuGet storage options factory returned null.");
-            return new NuGetStorage(client, options);
-        });
-    }
+        Func<IServiceProvider, NuGetStorageOptions> optionsFactory) =>
+        services.AddHttpStorageStore(
+            httpClientFactory,
+            optionsFactory,
+            static (
+                client,
+                options) => new NuGetStorage(client, options),
+            nameof(NuGet));
 
     private static void RegisterSafeHttpClient(
         IServiceCollection services,
         string name) =>
         services.AddHttpClient(name)
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseCookies = false,
-            });
+            .ConfigurePrimaryHttpMessageHandler(static () => HttpStorageHelper.CreateSafeHttpHandler());
 }

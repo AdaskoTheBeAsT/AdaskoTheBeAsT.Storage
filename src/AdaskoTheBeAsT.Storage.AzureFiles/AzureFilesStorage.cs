@@ -15,9 +15,7 @@ namespace AdaskoTheBeAsT.Storage.AzureFiles;
 /// Azure Files SMB share storage backend implementing <see cref="IReadStorage"/> and <see cref="IWriteStorage"/>.
 /// Writes stage to a temporary <c>.partial</c> file in 4 MiB ranges and atomically rename into place.
 /// </summary>
-public sealed class AzureFilesStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class AzureFilesStorage : ReadWriteStorageBase
 {
     private const int ChunkSize = 4 * 1024 * 1024;
     private readonly ShareDirectoryClient _directory;
@@ -34,11 +32,11 @@ public sealed class AzureFilesStorage
         _keyPrefix = resolved.KeyPrefix;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(AzureFiles);
+    public override string ProviderName => nameof(AzureFiles);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -72,7 +70,7 @@ public sealed class AzureFilesStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -102,23 +100,7 @@ public sealed class AzureFilesStorage
         return CreateReadResult(response, request, normalizedKey);
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -134,6 +116,50 @@ public sealed class AzureFilesStorage
         catch (RequestFailedException ex)
         {
             throw MapRequestFailedException(ex, normalizedKey);
+        }
+    }
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var fullKey = StorageObjectKeyValidator.ApplyPrefix(_keyPrefix, normalizedKey);
+        var (parentDirectory, leafName) = ResolveParentDirectory(fullKey);
+        var temporary = parentDirectory.GetFileClient($"{leafName}.{Guid.NewGuid():N}.partial");
+
+        await CreateTemporaryFileAsync(temporary, request, normalizedKey, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await UploadRangesAsync(temporary, source, request.Length, progress, cancellationToken)
+                .ConfigureAwait(false);
+            var destination = string.IsNullOrEmpty(_directory.Path) ? fullKey : $"{_directory.Path}/{fullKey}";
+            var rename = await temporary.RenameAsync(
+                    destination,
+                    new ShareFileRenameOptions
+                    {
+                        ReplaceIfExists = request.Overwrite,
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+            using var rawResponse = rename.GetRawResponse();
+            var etag = rawResponse.Headers.ETag;
+            return new StorageWriteReceipt(normalizedKey, etag?.ToString("H"));
+        }
+        catch (RequestFailedException ex)
+        {
+            var mapped = MapRequestFailedException(ex, normalizedKey);
+            await CleanupTemporaryAsync(temporary, mapped).ConfigureAwait(false);
+            throw mapped;
+        }
+        catch (Exception error)
+        {
+            await CleanupTemporaryAsync(temporary, error).ConfigureAwait(false);
+            throw;
         }
     }
 
@@ -206,50 +232,6 @@ public sealed class AzureFilesStorage
             actual.Trim().Trim('"'),
             expected.Trim().TrimStart('W', '/').Trim('"'),
             StringComparison.Ordinal);
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var fullKey = StorageObjectKeyValidator.ApplyPrefix(_keyPrefix, normalizedKey);
-        var (parentDirectory, leafName) = ResolveParentDirectory(fullKey);
-        var temporary = parentDirectory.GetFileClient($"{leafName}.{Guid.NewGuid():N}.partial");
-
-        await CreateTemporaryFileAsync(temporary, request, normalizedKey, cancellationToken).ConfigureAwait(false);
-
-        try
-        {
-            await UploadRangesAsync(temporary, source, request.Length, progress, cancellationToken)
-                .ConfigureAwait(false);
-            var destination = string.IsNullOrEmpty(_directory.Path) ? fullKey : $"{_directory.Path}/{fullKey}";
-            var rename = await temporary.RenameAsync(
-                    destination,
-                    new ShareFileRenameOptions
-                    {
-                        ReplaceIfExists = request.Overwrite,
-                    },
-                    cancellationToken)
-                .ConfigureAwait(false);
-            using var rawResponse = rename.GetRawResponse();
-            var etag = rawResponse.Headers.ETag;
-            return new StorageWriteReceipt(normalizedKey, etag?.ToString("H"));
-        }
-        catch (RequestFailedException ex)
-        {
-            var mapped = MapRequestFailedException(ex, normalizedKey);
-            await CleanupTemporaryAsync(temporary, mapped).ConfigureAwait(false);
-            throw mapped;
-        }
-        catch (Exception error)
-        {
-            await CleanupTemporaryAsync(temporary, error).ConfigureAwait(false);
-            throw;
-        }
-    }
 
     private async Task CreateTemporaryFileAsync(
         ShareFileClient temporary,

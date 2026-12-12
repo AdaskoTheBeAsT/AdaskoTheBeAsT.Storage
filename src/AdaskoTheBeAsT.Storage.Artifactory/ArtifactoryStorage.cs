@@ -1,12 +1,9 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -21,9 +18,7 @@ namespace AdaskoTheBeAsT.Storage.Artifactory;
 /// with optional SHA-256 integrity verification, create-only overwrite protection, matrix properties, and HTTP Range/ETag reads.
 /// </summary>
 /// <remarks>Use a trusted <see cref="HttpClient"/> with automatic redirects and cookies disabled.</remarks>
-public sealed class ArtifactoryStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class ArtifactoryStorage : ReadWriteStorageBase
 {
     private const string Sha256ChecksumHeaderName = "X-Checksum-Sha256";
 
@@ -55,11 +50,11 @@ public sealed class ArtifactoryStorage
         _properties = ValidateProperties(options.Properties);
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Artifactory);
+    public override string ProviderName => nameof(Artifactory);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -90,7 +85,7 @@ public sealed class ArtifactoryStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -126,23 +121,7 @@ public sealed class ArtifactoryStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -178,34 +157,8 @@ public sealed class ArtifactoryStorage
 
     internal static Uri NormalizeBaseUri(
         Uri baseUri,
-        bool allowInsecureHttp)
-    {
-        ArgumentNullException.ThrowIfNull(baseUri);
-        if (!baseUri.IsAbsoluteUri
-            || baseUri.UserInfo.Length != 0
-            || baseUri.Query.Length != 0
-            || baseUri.Fragment.Length != 0)
-        {
-            throw new ArgumentException(
-                "Expected an absolute Artifactory base URI without embedded credentials, query, or fragment.",
-                nameof(baseUri));
-        }
-
-        var isHttps = string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
-        var isHttp = string.Equals(baseUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
-        if (!isHttps
-            && !(allowInsecureHttp && isHttp))
-        {
-            throw new ArgumentException(
-                "Artifactory base URI must use HTTPS unless AllowInsecureHttp is explicitly enabled.",
-                nameof(baseUri));
-        }
-
-        var normalized = baseUri.AbsoluteUri;
-#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
-        return normalized.EndsWith('/') ? baseUri : new Uri($"{normalized}/", UriKind.Absolute);
-#pragma warning restore MA0001
-    }
+        bool allowInsecureHttp) =>
+        HttpStorageHelper.NormalizeBaseUri(baseUri, allowInsecureHttp, "Artifactory base", nameof(baseUri));
 
     internal static string ValidateRepository(string repository)
     {
@@ -271,10 +224,50 @@ public sealed class ArtifactoryStorage
 
     internal static Uri BuildArtifactUri(
         Uri collectionUri,
-        string normalizedKey)
+        string normalizedKey) =>
+        HttpStorageHelper.BuildRelativeObjectUri(collectionUri, normalizedKey);
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
     {
-        var escaped = string.Join('/', normalizedKey.Split('/').Select(Uri.EscapeDataString));
-        return new Uri(collectionUri, escaped);
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var artifactUri = BuildArtifactUri(_collectionUri, key);
+        var extraProperties = ValidateProperties(request.Metadata);
+
+        try
+        {
+            if (!request.Overwrite && _preventOverwrite)
+            {
+                await EnsureDoesNotExistAsync(artifactUri, key, cancellationToken).ConfigureAwait(false);
+            }
+
+            var sha256Hex = await ComputeSha256IfEnabledAsync(source, cancellationToken).ConfigureAwait(false);
+            var deployUri = AppendMatrixProperties(artifactUri, request.ContentType, extraProperties);
+
+            using var putRequest = new HttpRequestMessage(HttpMethod.Put, deployUri)
+            {
+                Content = new ProgressStreamContent(source, request.Length, request.ContentType, progress),
+            };
+
+            if (sha256Hex is not null)
+            {
+                putRequest.Headers.TryAddWithoutValidation(Sha256ChecksumHeaderName, sha256Hex);
+            }
+
+            using var putResponse = await SendAsync(putRequest, cancellationToken).ConfigureAwait(false);
+            EnsureHttpSuccess(putResponse, key);
+
+            var version = await ResolveVersionAsync(putResponse, sha256Hex, cancellationToken).ConfigureAwait(false);
+            return new StorageWriteReceipt(key, version);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw MapHttpRequestException(ex, key);
+        }
     }
 
     private static async Task<string?> ResolveVersionAsync(
@@ -371,49 +364,6 @@ public sealed class ArtifactoryStorage
         return result;
     }
 
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken token)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var artifactUri = BuildArtifactUri(_collectionUri, key);
-        var extraProperties = ValidateProperties(request.Metadata);
-
-        try
-        {
-            if (!request.Overwrite && _preventOverwrite)
-            {
-                await EnsureDoesNotExistAsync(artifactUri, key, token).ConfigureAwait(false);
-            }
-
-            var sha256Hex = await ComputeSha256IfEnabledAsync(source, token).ConfigureAwait(false);
-            var deployUri = AppendMatrixProperties(artifactUri, request.ContentType, extraProperties);
-
-            using var putRequest = new HttpRequestMessage(HttpMethod.Put, deployUri)
-            {
-                Content = new ProgressStreamContent(source, request.Length, request.ContentType, progress),
-            };
-
-            if (sha256Hex is not null)
-            {
-                putRequest.Headers.TryAddWithoutValidation(Sha256ChecksumHeaderName, sha256Hex);
-            }
-
-            using var putResponse = await SendAsync(putRequest, token).ConfigureAwait(false);
-            EnsureHttpSuccess(putResponse, key);
-
-            var version = await ResolveVersionAsync(putResponse, sha256Hex, token).ConfigureAwait(false);
-            return new StorageWriteReceipt(key, version);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw MapHttpRequestException(ex, key);
-        }
-    }
-
     private async Task EnsureDoesNotExistAsync(
         Uri artifactUri,
         string key,
@@ -489,112 +439,18 @@ public sealed class ArtifactoryStorage
         return new Uri(sb.ToString(), UriKind.Absolute);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(
+    private Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken token)
-    {
-        if (_authenticateAsync is not null)
-        {
-            await _authenticateAsync(request, token).ConfigureAwait(false);
-        }
-
-        return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-    }
+        CancellationToken token) =>
+        HttpStorageHelper.SendAuthenticatedAsync(_client, request, _authenticateAsync, token);
 
     private void EnsureHttpSuccess(
         HttpResponseMessage response,
-        string key)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            HttpStatusCode.Conflict => StorageError.AlreadyExists,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.RequestedRangeNotSatisfiable => StorageError.RangeNotSatisfiable,
-            HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout =>
-                StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Artifactory request failed with HTTP {(int)response.StatusCode} ({response.StatusCode})."),
-            storeName: StoreName,
-            objectKey: key);
-    }
+        string key) =>
+        HttpStorageHelper.EnsureHttpSuccess(response, nameof(Artifactory), StoreName, key);
 
     private StorageException MapHttpRequestException(
         HttpRequestException ex,
         string key) =>
-        new(
-            StorageError.Unavailable,
-            ex.Message,
-            storeName: StoreName,
-            objectKey: key,
-            innerException: ex);
-
-    private sealed class ProgressStreamContent : HttpContent
-    {
-#pragma warning disable CA2213 // Borrowed stream owned by the caller.
-        private readonly Stream _source;
-#pragma warning restore CA2213
-        private readonly long _length;
-        private readonly IProgress<long>? _progress;
-
-        public ProgressStreamContent(
-            Stream source,
-            long length,
-            string contentType,
-            IProgress<long>? progress)
-        {
-            _source = source;
-            _length = length;
-            _progress = progress;
-            Headers.ContentLength = length;
-            Headers.ContentType = new MediaTypeHeaderValue(contentType);
-        }
-
-        protected override Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context) =>
-            SerializeToStreamAsync(stream, context, CancellationToken.None);
-
-        protected override async Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context,
-            CancellationToken cancellationToken)
-        {
-            var buffer = ArrayPool<byte>.Shared.Rent(StorageStreamHelper.DefaultBufferSize);
-            try
-            {
-                long written = 0;
-                while (written < _length)
-                {
-                    var count = (int)Math.Min(buffer.Length, _length - written);
-                    await _source.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    await stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    written += count;
-                    _progress?.Report(written);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            }
-        }
-
-        protected override bool TryComputeLength(out long length)
-        {
-            length = _length;
-            return true;
-        }
-    }
+        HttpStorageHelper.MapHttpRequestException(ex, StoreName, key);
 }

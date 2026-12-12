@@ -11,9 +11,7 @@ namespace AdaskoTheBeAsT.Storage.Smb;
 /// Direct SMB2/SMB3 storage backend without OS CIFS mounts, supporting streaming reads with byte ranges
 /// and atomic writes via temporary <c>.partial</c> files.
 /// </summary>
-public sealed class SmbStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class SmbStorage : ReadWriteStorageBase
 {
     private readonly string[] _directorySegments;
     private readonly string _directoryPrefix;
@@ -41,11 +39,11 @@ public sealed class SmbStorage
         _sessionFactory = sessionFactory;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Smb);
+    public override string ProviderName => nameof(Smb);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -81,7 +79,7 @@ public sealed class SmbStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -90,15 +88,7 @@ public sealed class SmbStorage
 
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
         var relativePath = RelativePath(normalizedKey);
-        if (!string.IsNullOrWhiteSpace(request.IfMatch)
-            && !string.Equals(request.IfMatch.Trim(), "*", StringComparison.Ordinal))
-        {
-            throw new StorageException(
-                StorageError.PreconditionFailed,
-                "SMB storage does not track ETags to satisfy an If-Match precondition.",
-                storeName: StoreName,
-                objectKey: normalizedKey);
-        }
+        StorageRangeHelper.RejectUnsupportedIfMatch(request, StoreName, normalizedKey, "SMB");
 
         var session = _sessionFactory();
         try
@@ -125,23 +115,7 @@ public sealed class SmbStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -200,6 +174,53 @@ public sealed class SmbStorage
         segments = ParseDirectorySegments(options.Directory);
     }
 
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var finalPath = RelativePath(normalizedKey);
+        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
+
+        var partialCreated = false;
+        try
+        {
+            var session = _sessionFactory();
+            await using (session.ConfigureAwait(false))
+            {
+                await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                await EnsureParentDirectoriesAsync(session, normalizedKey, cancellationToken).ConfigureAwait(false);
+
+                var openFile = await session.CreateNewFileAsync(partialPath, cancellationToken).ConfigureAwait(false);
+                partialCreated = true;
+                await WriteAndRenameAsync(openFile, source, request, finalPath, progress, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            return new StorageWriteReceipt(normalizedKey);
+        }
+        catch (Exception error)
+        {
+            var mapped = error is StorageException or OperationCanceledException or ArgumentException
+                ? error
+                : MapException(error, normalizedKey);
+            if (partialCreated)
+            {
+                await CleanupPartialAsync(partialPath, mapped).ConfigureAwait(false);
+            }
+
+            if (ReferenceEquals(mapped, error))
+            {
+                throw;
+            }
+
+            throw mapped;
+        }
+    }
+
     private static string[] ParseDirectorySegments(string directory)
     {
         ArgumentNullException.ThrowIfNull(directory);
@@ -223,52 +244,6 @@ public sealed class SmbStorage
         }
 
         return segments;
-    }
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken token)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var finalPath = RelativePath(normalizedKey);
-        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
-
-        var partialCreated = false;
-        try
-        {
-            var session = _sessionFactory();
-            await using (session.ConfigureAwait(false))
-            {
-                await session.ConnectAsync(token).ConfigureAwait(false);
-                await EnsureParentDirectoriesAsync(session, normalizedKey, token).ConfigureAwait(false);
-
-                var openFile = await session.CreateNewFileAsync(partialPath, token).ConfigureAwait(false);
-                partialCreated = true;
-                await WriteAndRenameAsync(openFile, source, request, finalPath, progress, token).ConfigureAwait(false);
-            }
-
-            return new StorageWriteReceipt(normalizedKey);
-        }
-        catch (Exception error)
-        {
-            var mapped = error is StorageException or OperationCanceledException or ArgumentException
-                ? error
-                : MapException(error, normalizedKey);
-            if (partialCreated)
-            {
-                await CleanupPartialAsync(partialPath, mapped).ConfigureAwait(false);
-            }
-
-            if (ReferenceEquals(mapped, error))
-            {
-                throw;
-            }
-
-            throw mapped;
-        }
     }
 
     private async Task WriteAndRenameAsync(
@@ -427,25 +402,11 @@ public sealed class SmbStorage
         ISmbReadFile file,
         long startOffset,
         long length,
-        int maxChunkBytes) : Stream
+        int maxChunkBytes) : NonSeekableReadStream
     {
         private long _offset = startOffset;
         private long _remaining = length;
         private int _disposed;
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
 
         public override int Read(
             byte[] buffer,
@@ -482,31 +443,6 @@ public sealed class SmbStorage
             _remaining -= copyCount;
             return copyCount;
         }
-
-        public override Task<int> ReadAsync(
-            byte[] buffer,
-            int offset,
-            int count,
-            CancellationToken cancellationToken)
-        {
-            ValidateBufferArguments(buffer, offset, count);
-            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-        }
-
-        public override void Flush() => throw new NotSupportedException();
-
-        public override long Seek(
-            long offset,
-            SeekOrigin origin) =>
-            throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(
-            byte[] buffer,
-            int offset,
-            int count) =>
-            throw new NotSupportedException();
 
         public override async ValueTask DisposeAsync()
         {

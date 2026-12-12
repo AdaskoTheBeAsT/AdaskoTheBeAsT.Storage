@@ -37,18 +37,13 @@ public static class DropboxServiceCollectionExtensions
 
         var httpClientName = HttpClientPrefix + options.StoreName;
         services.AddHttpClient(httpClientName)
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseCookies = false,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-            });
+            .ConfigurePrimaryHttpMessageHandler(static () =>
+                HttpStorageHelper.CreateSafeHttpHandler(TimeSpan.FromMinutes(2)));
 
-        return services.AddStorageStore(provider =>
-        {
-            var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName);
-            return new DropboxStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            provider => provider.GetRequiredService<IHttpClientFactory>().CreateClient(httpClientName),
+            client => new DropboxStorage(client, options),
+            nameof(Dropbox));
     }
 
     public static IServiceCollection AddStorageDropbox(
@@ -58,15 +53,12 @@ public static class DropboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(httpClientFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.StoreName);
         ArgumentNullException.ThrowIfNull(options.AccessTokenProvider);
 
-        return services.AddStorageStore(provider =>
-        {
-            var client = httpClientFactory(provider)
-                         ?? throw new InvalidOperationException("The Dropbox HttpClient factory returned null.");
-            return new DropboxStorage(client, options);
-        });
+        return services.AddHttpStorageStore(
+            httpClientFactory,
+            client => new DropboxStorage(client, options),
+            nameof(Dropbox));
     }
 }

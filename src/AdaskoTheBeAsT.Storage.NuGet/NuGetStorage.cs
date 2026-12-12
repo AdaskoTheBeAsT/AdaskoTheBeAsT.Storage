@@ -1,12 +1,9 @@
 using System;
-using System.Buffers;
-using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using AdaskoTheBeAsT.Storage.Abstractions;
@@ -19,8 +16,7 @@ namespace AdaskoTheBeAsT.Storage.NuGet;
 /// </summary>
 /// <remarks>Use a trusted <see cref="HttpClient"/> with automatic redirects and cookies disabled.</remarks>
 public sealed class NuGetStorage
-    : IReadStorage,
-        IWriteStorage,
+    : ReadWriteStorageBase,
         IDisposable
 {
     private readonly HttpClient _client;
@@ -62,11 +58,11 @@ public sealed class NuGetStorage
         _authenticateAsync = options.AuthenticateAsync;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(NuGet);
+    public override string ProviderName => nameof(NuGet);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -96,7 +92,7 @@ public sealed class NuGetStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -139,23 +135,7 @@ public sealed class NuGetStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -184,11 +164,11 @@ public sealed class NuGetStorage
 
     public void Dispose() => _endpoints.Dispose();
 
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
         StorageWriteRequest request,
         Stream source,
         IProgress<long>? progress,
-        CancellationToken token)
+        CancellationToken cancellationToken)
     {
         StorageStreamHelper.RequireSeekableLength(request, source);
         var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
@@ -196,13 +176,18 @@ public sealed class NuGetStorage
         FileStream? tempWrapped = null;
         try
         {
-            var publishUri = await _endpoints.GetPublishEndpointAsync(token).ConfigureAwait(false);
+            var publishUri = await _endpoints.GetPublishEndpointAsync(cancellationToken).ConfigureAwait(false);
             var (packageId, packageVersion, uploadStream, uploadLength, createdTemp) =
-                await PreparePackageAsync(request, key, source, token).ConfigureAwait(false);
+                await PreparePackageAsync(request, key, source, cancellationToken).ConfigureAwait(false);
             tempWrapped = createdTemp;
 
             using var multipart = new MultipartFormDataContent();
-            using var partContent = new ProgressStreamContent(uploadStream, uploadLength, request.Length, progress);
+            using var partContent = new ProgressStreamContent(
+                uploadStream,
+                uploadLength,
+                request.Length,
+                "application/octet-stream",
+                progress);
             multipart.Add(partContent, "package", $"{packageId}.{packageVersion}.nupkg");
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Put, publishUri)
@@ -210,7 +195,7 @@ public sealed class NuGetStorage
                 Content = multipart,
             };
 
-            using var response = await SendAsync(httpRequest, token).ConfigureAwait(false);
+            using var response = await SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
             EnsureHttpSuccess(response, $"{packageId}/{packageVersion}");
 
             var receiptVersion = response.Headers.ETag?.Tag ?? packageVersion;
@@ -395,123 +380,18 @@ public sealed class NuGetStorage
             metadata: metadata);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(
+    private Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken token)
-    {
-        if (_authenticateAsync is not null)
-        {
-            await _authenticateAsync(request, token).ConfigureAwait(false);
-        }
-
-        return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-    }
+        CancellationToken token) =>
+        HttpStorageHelper.SendAuthenticatedAsync(_client, request, _authenticateAsync, token);
 
     private void EnsureHttpSuccess(
         HttpResponseMessage response,
-        string key)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            HttpStatusCode.Conflict => StorageError.AlreadyExists,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.RequestedRangeNotSatisfiable => StorageError.RangeNotSatisfiable,
-            HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout =>
-                StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"NuGet request failed with HTTP {(int)response.StatusCode} ({response.StatusCode})."),
-            storeName: StoreName,
-            objectKey: key);
-    }
+        string key) =>
+        HttpStorageHelper.EnsureHttpSuccess(response, nameof(NuGet), StoreName, key);
 
     private StorageException MapHttpRequestException(
         HttpRequestException ex,
         string key) =>
-        new(
-            StorageError.Unavailable,
-            ex.Message,
-            storeName: StoreName,
-            objectKey: key,
-            innerException: ex);
-
-    private sealed class ProgressStreamContent : HttpContent
-    {
-#pragma warning disable CA2213 // Borrowed stream owned by the caller.
-        private readonly Stream _source;
-#pragma warning restore CA2213
-        private readonly long _streamLength;
-        private readonly long _reportedTotalBytes;
-        private readonly IProgress<long>? _progress;
-
-        public ProgressStreamContent(
-            Stream source,
-            long streamLength,
-            long reportedTotalBytes,
-            IProgress<long>? progress)
-        {
-            _source = source;
-            _streamLength = streamLength;
-            _reportedTotalBytes = reportedTotalBytes;
-            _progress = progress;
-            Headers.ContentLength = streamLength;
-            Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        }
-
-        protected override Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context) =>
-            SerializeToStreamAsync(stream, context, CancellationToken.None);
-
-        protected override async Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context,
-            CancellationToken cancellationToken)
-        {
-            var buffer = ArrayPool<byte>.Shared.Rent(StorageStreamHelper.DefaultBufferSize);
-            try
-            {
-                long written = 0;
-                while (written < _streamLength)
-                {
-                    var count = (int)Math.Min(buffer.Length, _streamLength - written);
-                    await _source.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    await stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    written += count;
-                    if (_progress is not null)
-                    {
-                        var scaled = _streamLength == _reportedTotalBytes
-                            ? written
-                            : Math.Clamp(
-                                (long)((Int128)written * _reportedTotalBytes / _streamLength),
-                                0,
-                                _reportedTotalBytes);
-                        _progress.Report(scaled);
-                    }
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            }
-        }
-
-        protected override bool TryComputeLength(out long length)
-        {
-            length = _streamLength;
-            return true;
-        }
-    }
+        HttpStorageHelper.MapHttpRequestException(ex, StoreName, key);
 }

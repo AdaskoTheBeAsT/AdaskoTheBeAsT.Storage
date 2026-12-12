@@ -27,6 +27,15 @@ internal sealed class Smb2StorageSession(SmbStorageOptions options) : ISmbStorag
     private SMB2Client? _client;
     private ISMBFileStore? _fileStore;
 
+    internal Smb2StorageSession(
+        SmbStorageOptions options,
+        ISMBFileStore fileStore)
+        : this(options)
+    {
+        ArgumentNullException.ThrowIfNull(fileStore);
+        _fileStore = fileStore;
+    }
+
     public async Task ConnectAsync(CancellationToken token)
     {
         var address = await ResolveAddressAsync(options.Host, options.StoreName, token).ConfigureAwait(false);

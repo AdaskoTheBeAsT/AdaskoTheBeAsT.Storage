@@ -15,9 +15,7 @@ namespace AdaskoTheBeAsT.Storage.Sftp;
 /// Unified SFTP <see cref="IReadStorage"/> and <see cref="IWriteStorage"/> implementation with pinned SHA-256 host-key
 /// verification, atomic partial-file upload/rename, byte-range streaming reads, and idempotent deletes.
 /// </summary>
-public sealed class SftpStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class SftpStorage : ReadWriteStorageBase
 {
     private readonly ConnectionInfo _connection;
     private readonly byte[] _hostKey;
@@ -35,11 +33,11 @@ public sealed class SftpStorage
         _hostKey = ParseHostKey(options.HostKeySha256);
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Sftp);
+    public override string ProviderName => nameof(Sftp);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -59,7 +57,7 @@ public sealed class SftpStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -67,15 +65,7 @@ public sealed class SftpStorage
         request.Validate();
 
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        if (!string.IsNullOrWhiteSpace(request.IfMatch)
-            && !string.Equals(request.IfMatch.Trim(), "*", StringComparison.Ordinal))
-        {
-            throw new StorageException(
-                StorageError.PreconditionFailed,
-                "SFTP storage does not track ETags to satisfy an If-Match precondition.",
-                storeName: StoreName,
-                objectKey: normalizedKey);
-        }
+        StorageRangeHelper.RejectUnsupportedIfMatch(request, StoreName, normalizedKey, "SFTP");
 
         var path = BuildRemotePath(normalizedKey);
 #pragma warning disable CA2000, IDISP001 // Ownership of client transfers to StorageReadResult on success.
@@ -98,20 +88,7 @@ public sealed class SftpStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress, cancellationToken);
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -131,42 +108,71 @@ public sealed class SftpStorage
         }
     }
 
-    internal static string NormalizeDirectory(string value)
+    internal static string NormalizeDirectory(string value) =>
+        StorageObjectKeyValidator.NormalizeAbsoluteDirectory(value, "SFTP", nameof(value));
+
+    internal static byte[] ParseHostKey(string fingerprint) =>
+        StorageFingerprintHelper.ParseSha256(
+            fingerprint,
+            allowHex: false,
+            "Configure the server's SHA-256 host-key fingerprint.",
+            nameof(fingerprint));
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
-#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
-        if (!value.StartsWith('/')
-#pragma warning restore MA0001
-            || value.Contains('\0', StringComparison.Ordinal)
-            || value.Contains('\\', StringComparison.Ordinal)
-            || value.Split('/')
-                .Any(static segment =>
-                    string.Equals(segment, ".", StringComparison.Ordinal)
-                    || string.Equals(segment, "..", StringComparison.Ordinal)))
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var finalPath = BuildRemotePath(normalizedKey);
+        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
+
+        using var client = CreateClient();
+        var partialCreated = false;
+        try
         {
-            throw new ArgumentException("Configure a private absolute SFTP directory.", nameof(value));
+            await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            await EnsureParentDirectoriesAsync(client, normalizedKey, cancellationToken).ConfigureAwait(false);
+
+            if (!request.Overwrite
+                && await client.ExistsAsync(finalPath, cancellationToken).ConfigureAwait(false))
+            {
+                throw new StorageException(
+                    StorageError.AlreadyExists,
+                    $"SFTP object '{normalizedKey}' already exists.",
+                    storeName: StoreName,
+                    objectKey: normalizedKey);
+            }
+
+            partialCreated = true;
+            await UploadPartialFileAsync(client, partialPath, source, request.Length, progress, cancellationToken)
+                .ConfigureAwait(false);
+            await CommitPartialFileAsync(
+                    client,
+                    partialPath,
+                    finalPath,
+                    normalizedKey,
+                    request.Overwrite,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return new StorageWriteReceipt(normalizedKey);
         }
-
-        return value.TrimEnd('/');
-    }
-
-    internal static byte[] ParseHostKey(string fingerprint)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
-        var trimmed = fingerprint.Trim();
-        if (trimmed.StartsWith("SHA256:", StringComparison.Ordinal))
+        catch (Exception error)
         {
-            trimmed = trimmed[7..];
-        }
+            if (partialCreated)
+            {
+                await CleanupPartialAsync(partialPath, error).ConfigureAwait(false);
+            }
 
-        var padded = trimmed.PadRight(((trimmed.Length + 3) / 4) * 4, '=');
-        var bytes = Convert.FromBase64String(padded);
-        if (bytes.Length != SHA256.HashSizeInBytes)
-        {
-            throw new ArgumentException("Configure the server's SHA-256 host-key fingerprint.", nameof(fingerprint));
-        }
+            if (error is StorageException or OperationCanceledException or AggregateException)
+            {
+                throw;
+            }
 
-        return bytes;
+            throw MapException(error, normalizedKey);
+        }
     }
 
     private static async Task UploadPartialFileAsync(
@@ -253,63 +259,6 @@ public sealed class SftpStorage
             supportsRange: true,
             metadata: metadata,
             dispose: client.Dispose);
-    }
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var finalPath = BuildRemotePath(normalizedKey);
-        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
-
-        using var client = CreateClient();
-        var partialCreated = false;
-        try
-        {
-            await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
-            await EnsureParentDirectoriesAsync(client, normalizedKey, cancellationToken).ConfigureAwait(false);
-
-            if (!request.Overwrite
-                && await client.ExistsAsync(finalPath, cancellationToken).ConfigureAwait(false))
-            {
-                throw new StorageException(
-                    StorageError.AlreadyExists,
-                    $"SFTP object '{normalizedKey}' already exists.",
-                    storeName: StoreName,
-                    objectKey: normalizedKey);
-            }
-
-            partialCreated = true;
-            await UploadPartialFileAsync(client, partialPath, source, request.Length, progress, cancellationToken)
-                .ConfigureAwait(false);
-            await CommitPartialFileAsync(
-                    client,
-                    partialPath,
-                    finalPath,
-                    normalizedKey,
-                    request.Overwrite,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            return new StorageWriteReceipt(normalizedKey);
-        }
-        catch (Exception error)
-        {
-            if (partialCreated)
-            {
-                await CleanupPartialAsync(partialPath, error).ConfigureAwait(false);
-            }
-
-            if (error is StorageException or OperationCanceledException or AggregateException)
-            {
-                throw;
-            }
-
-            throw MapException(error, normalizedKey);
-        }
     }
 
     private async Task CommitPartialFileAsync(

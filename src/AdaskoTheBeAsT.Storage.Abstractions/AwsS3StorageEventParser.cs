@@ -174,35 +174,16 @@ public sealed class AwsS3StorageEventParser : IStorageEventParser
             return false;
         }
 
-        var bucketName = StorageEventJsonHelper.GetOptionalString(bucket, "name");
-        var rawKey = StorageEventJsonHelper.GetOptionalString(obj, "key");
-        if (string.IsNullOrWhiteSpace(bucketName)
-            || string.IsNullOrWhiteSpace(rawKey))
-        {
-            errorReason = "S3 event record is missing bucket name or object key.";
-            return false;
-        }
-
-        var storeName = StorageEventJsonHelper.ResolveStoreName(bucketName, defaultStoreName, bucketStoreMappings);
-        if (string.IsNullOrWhiteSpace(storeName))
-        {
-            errorReason = $"Amazon S3 bucket '{bucketName}' is not mapped to an allowlisted StoreName.";
-            return false;
-        }
-
-        storageEvent = new StorageObjectEvent
-        {
-            Provider = StorageEventProvider.AwsS3,
-            EventId = StorageEventJsonHelper.GetOptionalString(obj, "sequencer"),
-            StoreName = storeName,
-            ContainerOrBucketName = bucketName,
-            ObjectKey = DecodeS3ObjectKey(rawKey),
-            VersionId = StorageEventJsonHelper.GetOptionalString(obj, "versionId")
-                        ?? StorageEventJsonHelper.GetOptionalString(obj, "eTag"),
-            ContentLength = StorageEventJsonHelper.GetOptionalInt64(obj, "size"),
-        };
-        errorReason = null;
-        return true;
+        var versionId = StorageEventJsonHelper.GetOptionalString(obj, "versionId")
+                        ?? StorageEventJsonHelper.GetOptionalString(obj, "eTag");
+        var context = new S3EventBuildContext(
+            EventId: StorageEventJsonHelper.GetOptionalString(obj, "sequencer"),
+            VersionId: versionId,
+            DecodeKey: true,
+            MissingFieldsMessage: "S3 event record is missing bucket name or object key.",
+            DefaultStoreName: defaultStoreName,
+            BucketStoreMappings: bucketStoreMappings);
+        return TryBuildS3StorageEvent(bucket, obj, context, out storageEvent, out errorReason);
     }
 
     private static bool TryParseEventBridgeS3Event(
@@ -231,16 +212,39 @@ public sealed class AwsS3StorageEventParser : IStorageEventParser
             return false;
         }
 
+        var versionId = StorageEventJsonHelper.GetOptionalString(obj, "version-id")
+                        ?? StorageEventJsonHelper.GetOptionalString(obj, "etag");
+        var context = new S3EventBuildContext(
+            EventId: StorageEventJsonHelper.GetOptionalString(root, "id"),
+            VersionId: versionId,
+            DecodeKey: false,
+            MissingFieldsMessage: "EventBridge S3 event is missing bucket name or object key.",
+            DefaultStoreName: defaultStoreName,
+            BucketStoreMappings: bucketStoreMappings);
+        return TryBuildS3StorageEvent(bucket, obj, context, out storageEvent, out errorReason);
+    }
+
+    private static bool TryBuildS3StorageEvent(
+        JsonElement bucket,
+        JsonElement obj,
+        S3EventBuildContext context,
+        [NotNullWhen(true)] out StorageObjectEvent? storageEvent,
+        out string? errorReason)
+    {
+        storageEvent = null;
         var bucketName = StorageEventJsonHelper.GetOptionalString(bucket, "name");
         var rawKey = StorageEventJsonHelper.GetOptionalString(obj, "key");
         if (string.IsNullOrWhiteSpace(bucketName)
             || string.IsNullOrWhiteSpace(rawKey))
         {
-            errorReason = "EventBridge S3 event is missing bucket name or object key.";
+            errorReason = context.MissingFieldsMessage;
             return false;
         }
 
-        var storeName = StorageEventJsonHelper.ResolveStoreName(bucketName, defaultStoreName, bucketStoreMappings);
+        var storeName = StorageEventJsonHelper.ResolveStoreName(
+            bucketName,
+            context.DefaultStoreName,
+            context.BucketStoreMappings);
         if (string.IsNullOrWhiteSpace(storeName))
         {
             errorReason = $"Amazon S3 bucket '{bucketName}' is not mapped to an allowlisted StoreName.";
@@ -250,15 +254,22 @@ public sealed class AwsS3StorageEventParser : IStorageEventParser
         storageEvent = new StorageObjectEvent
         {
             Provider = StorageEventProvider.AwsS3,
-            EventId = StorageEventJsonHelper.GetOptionalString(root, "id"),
+            EventId = context.EventId,
             StoreName = storeName,
             ContainerOrBucketName = bucketName,
-            ObjectKey = rawKey,
-            VersionId = StorageEventJsonHelper.GetOptionalString(obj, "version-id")
-                        ?? StorageEventJsonHelper.GetOptionalString(obj, "etag"),
+            ObjectKey = context.DecodeKey ? DecodeS3ObjectKey(rawKey) : rawKey,
+            VersionId = context.VersionId,
             ContentLength = StorageEventJsonHelper.GetOptionalInt64(obj, "size"),
         };
         errorReason = null;
         return true;
     }
+
+    private readonly record struct S3EventBuildContext(
+        string? EventId,
+        string? VersionId,
+        bool DecodeKey,
+        string MissingFieldsMessage,
+        string? DefaultStoreName,
+        IReadOnlyDictionary<string, string>? BucketStoreMappings);
 }

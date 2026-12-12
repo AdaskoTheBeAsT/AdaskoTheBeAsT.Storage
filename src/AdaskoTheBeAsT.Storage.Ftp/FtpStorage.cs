@@ -17,9 +17,7 @@ namespace AdaskoTheBeAsT.Storage.Ftp;
 /// supporting atomic partial-file uploads, native <c>REST</c> offset byte-range reads, optional SHA-256 certificate
 /// pinning, and idempotent deletes.
 /// </summary>
-public sealed class FtpStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class FtpStorage : ReadWriteStorageBase
 {
     private readonly string _directory;
     private readonly Func<IFtpStorageSession> _sessionFactory;
@@ -42,11 +40,11 @@ public sealed class FtpStorage
         _sessionFactory = sessionFactory;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Ftp);
+    public override string ProviderName => nameof(Ftp);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -75,7 +73,7 @@ public sealed class FtpStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -83,15 +81,7 @@ public sealed class FtpStorage
         request.Validate();
 
         var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        if (!string.IsNullOrWhiteSpace(request.IfMatch)
-            && !string.Equals(request.IfMatch.Trim(), "*", StringComparison.Ordinal))
-        {
-            throw new StorageException(
-                StorageError.PreconditionFailed,
-                "FTP storage does not track ETags to satisfy an If-Match precondition.",
-                storeName: StoreName,
-                objectKey: normalizedKey);
-        }
+        StorageRangeHelper.RejectUnsupportedIfMatch(request, StoreName, normalizedKey, "FTP");
 
         var path = BuildRemotePath(normalizedKey);
         var session = _sessionFactory();
@@ -112,20 +102,7 @@ public sealed class FtpStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress, cancellationToken);
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -188,30 +165,67 @@ public sealed class FtpStorage
             : ParseFingerprint(options.CertificateSha256);
     }
 
-    internal static byte[] ParseFingerprint(string fingerprint)
+    internal static byte[] ParseFingerprint(string fingerprint) =>
+        StorageFingerprintHelper.ParseSha256(
+            fingerprint,
+            allowHex: true,
+            "Configure the server certificate's SHA-256 fingerprint.",
+            nameof(fingerprint));
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fingerprint);
-        var trimmed = fingerprint.Trim();
-        if (trimmed.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed[7..].Trim();
-        }
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var finalPath = BuildRemotePath(normalizedKey);
+        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
 
-        var hexCandidate = trimmed.Replace(":", string.Empty, StringComparison.Ordinal);
-        if (hexCandidate.Length == SHA256.HashSizeInBytes * 2
-            && hexCandidate.All(Uri.IsHexDigit))
+        var session = _sessionFactory();
+        await using (session.ConfigureAwait(false))
         {
-            return Convert.FromHexString(hexCandidate);
-        }
+            var partialCreated = false;
+            try
+            {
+                await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                await EnsureParentDirectoryAsync(session, normalizedKey, cancellationToken).ConfigureAwait(false);
 
-        var padded = trimmed.PadRight(((trimmed.Length + 3) / 4) * 4, '=');
-        var bytes = Convert.FromBase64String(padded);
-        if (bytes.Length != SHA256.HashSizeInBytes)
-        {
-            throw new ArgumentException("Configure the server certificate's SHA-256 fingerprint.", nameof(fingerprint));
-        }
+                if (!request.Overwrite
+                    && await session.FileExistsAsync(finalPath, cancellationToken).ConfigureAwait(false))
+                {
+                    throw CreateAlreadyExistsException(finalPath, normalizedKey);
+                }
 
-        return bytes;
+                partialCreated = true;
+                await UploadPartialAsync(session, partialPath, source, request.Length, progress, cancellationToken)
+                    .ConfigureAwait(false);
+
+                var moved = await session.RenameAsync(partialPath, finalPath, request.Overwrite, cancellationToken)
+                    .ConfigureAwait(false);
+                if (!moved)
+                {
+                    throw CreateAlreadyExistsException(finalPath, normalizedKey);
+                }
+
+                return new StorageWriteReceipt(normalizedKey);
+            }
+            catch (Exception error)
+            {
+                if (partialCreated)
+                {
+                    await CleanupPartialAsync(partialPath, error).ConfigureAwait(false);
+                }
+
+                if (error is StorageException or OperationCanceledException or AggregateException)
+                {
+                    throw;
+                }
+
+                throw MapException(error, normalizedKey);
+            }
+        }
     }
 
     private static async Task UploadPartialAsync(
@@ -243,25 +257,8 @@ public sealed class FtpStorage
         await session.CompleteWriteAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static string NormalizeDirectory(string value)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
-#pragma warning disable MA0001 // StartsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
-        if (!value.StartsWith('/')
-#pragma warning restore MA0001
-            || value.Contains('\0', StringComparison.Ordinal)
-            || value.Contains('\\', StringComparison.Ordinal)
-            || value.Split('/')
-                .Any(static segment =>
-                    string.Equals(segment, ".", StringComparison.Ordinal)
-                    || string.Equals(segment, "..", StringComparison.Ordinal)))
-        {
-            throw new ArgumentException("Configure a private absolute FTP directory.", nameof(value));
-        }
-
-        var trimmed = value.TrimEnd('/');
-        return trimmed.Length == 0 ? string.Empty : trimmed;
-    }
+    private static string NormalizeDirectory(string value) =>
+        StorageObjectKeyValidator.NormalizeAbsoluteDirectory(value, "FTP", nameof(value));
 
     private static async ValueTask DisposeSessionBestEffortAsync(IFtpStorageSession session)
     {
@@ -321,62 +318,6 @@ public sealed class FtpStorage
             supportsRange: true,
             metadata: metadata,
             disposeAsync: () => DisposeSessionBestEffortAsync(session));
-    }
-
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var finalPath = BuildRemotePath(normalizedKey);
-        var partialPath = $"{finalPath}.{Guid.NewGuid():N}.partial";
-
-        var session = _sessionFactory();
-        await using (session.ConfigureAwait(false))
-        {
-            var partialCreated = false;
-            try
-            {
-                await session.ConnectAsync(cancellationToken).ConfigureAwait(false);
-                await EnsureParentDirectoryAsync(session, normalizedKey, cancellationToken).ConfigureAwait(false);
-
-                if (!request.Overwrite
-                    && await session.FileExistsAsync(finalPath, cancellationToken).ConfigureAwait(false))
-                {
-                    throw CreateAlreadyExistsException(finalPath, normalizedKey);
-                }
-
-                partialCreated = true;
-                await UploadPartialAsync(session, partialPath, source, request.Length, progress, cancellationToken)
-                    .ConfigureAwait(false);
-
-                var moved = await session.RenameAsync(partialPath, finalPath, request.Overwrite, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!moved)
-                {
-                    throw CreateAlreadyExistsException(finalPath, normalizedKey);
-                }
-
-                return new StorageWriteReceipt(normalizedKey);
-            }
-            catch (Exception error)
-            {
-                if (partialCreated)
-                {
-                    await CleanupPartialAsync(partialPath, error).ConfigureAwait(false);
-                }
-
-                if (error is StorageException or OperationCanceledException or AggregateException)
-                {
-                    throw;
-                }
-
-                throw MapException(error, normalizedKey);
-            }
-        }
     }
 
     private StorageException CreateAlreadyExistsException(

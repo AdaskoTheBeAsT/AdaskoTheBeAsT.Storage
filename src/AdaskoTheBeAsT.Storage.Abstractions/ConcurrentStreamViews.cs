@@ -119,8 +119,7 @@ public sealed class ConcurrentStreamViews : IDisposable
         }
     }
 
-    private sealed class RandomAccessReadOnlyStream(
-        SafeFileHandle handle,
+    private abstract class SeekableReadOnlyViewStream(
         long startOffset,
         long length) : Stream
     {
@@ -177,7 +176,7 @@ public sealed class ConcurrentStreamViews : IDisposable
             }
 
             var toRead = (int)Math.Min(buffer.Length, length - _position);
-            var read = RandomAccess.Read(handle, buffer[..toRead], checked(startOffset + _position));
+            var read = ReadAt(buffer[..toRead], checked(startOffset + _position));
             _position += read;
             return read;
         }
@@ -205,11 +204,7 @@ public sealed class ConcurrentStreamViews : IDisposable
             }
 
             var toRead = (int)Math.Min(buffer.Length, length - _position);
-            var read = await RandomAccess.ReadAsync(
-                    handle,
-                    buffer[..toRead],
-                    checked(startOffset + _position),
-                    cancellationToken)
+            var read = await ReadAtAsync(buffer[..toRead], checked(startOffset + _position), cancellationToken)
                 .ConfigureAwait(false);
             _position += read;
             return read;
@@ -247,6 +242,15 @@ public sealed class ConcurrentStreamViews : IDisposable
             int count) =>
             throw new NotSupportedException();
 
+        protected abstract int ReadAt(
+            Span<byte> destination,
+            long fileOffset);
+
+        protected abstract ValueTask<int> ReadAtAsync(
+            Memory<byte> destination,
+            long fileOffset,
+            CancellationToken cancellationToken);
+
         protected override void Dispose(bool disposing)
         {
             _disposed = true;
@@ -254,72 +258,38 @@ public sealed class ConcurrentStreamViews : IDisposable
         }
     }
 
+    private sealed class RandomAccessReadOnlyStream(
+        SafeFileHandle handle,
+        long startOffset,
+        long length) : SeekableReadOnlyViewStream(startOffset, length)
+    {
+        protected override int ReadAt(
+            Span<byte> destination,
+            long fileOffset) =>
+            RandomAccess.Read(handle, destination, fileOffset);
+
+        protected override ValueTask<int> ReadAtAsync(
+            Memory<byte> destination,
+            long fileOffset,
+            CancellationToken cancellationToken) =>
+            RandomAccess.ReadAsync(handle, destination, fileOffset, cancellationToken);
+    }
+
     private sealed class SynchronizedSeekableReadOnlyStream(
         Stream inner,
         SemaphoreSlim gate,
         long startOffset,
-        long length) : Stream
+        long length) : SeekableReadOnlyViewStream(startOffset, length)
     {
-        private long _position;
-        private bool _disposed;
-
-        public override bool CanRead => !_disposed;
-
-        public override bool CanSeek => !_disposed;
-
-        public override bool CanWrite => false;
-
-        public override long Length
+        protected override int ReadAt(
+            Span<byte> destination,
+            long fileOffset)
         {
-            get
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                return length;
-            }
-        }
-
-        public override long Position
-        {
-            get
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                return _position;
-            }
-
-            set
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                ArgumentOutOfRangeException.ThrowIfNegative(value);
-                _position = value;
-            }
-        }
-
-        public override int Read(
-            byte[] buffer,
-            int offset,
-            int count)
-        {
-            ValidateBufferArguments(buffer, offset, count);
-            return Read(buffer.AsSpan(offset, count));
-        }
-
-        public override int Read(Span<byte> buffer)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (buffer.IsEmpty
-                || _position >= length)
-            {
-                return 0;
-            }
-
-            var toRead = (int)Math.Min(buffer.Length, length - _position);
             gate.Wait();
             try
             {
-                inner.Position = checked(startOffset + _position);
-                var read = inner.Read(buffer[..toRead]);
-                _position += read;
-                return read;
+                inner.Position = fileOffset;
+                return inner.Read(destination);
             }
             finally
             {
@@ -327,79 +297,21 @@ public sealed class ConcurrentStreamViews : IDisposable
             }
         }
 
-        public override Task<int> ReadAsync(
-            byte[] buffer,
-            int offset,
-            int count,
+        protected override async ValueTask<int> ReadAtAsync(
+            Memory<byte> destination,
+            long fileOffset,
             CancellationToken cancellationToken)
         {
-            ValidateBufferArguments(buffer, offset, count);
-            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-        }
-
-        public override async ValueTask<int> ReadAsync(
-            Memory<byte> buffer,
-            CancellationToken cancellationToken = default)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (buffer.IsEmpty
-                || _position >= length)
-            {
-                return 0;
-            }
-
-            var toRead = (int)Math.Min(buffer.Length, length - _position);
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                inner.Position = checked(startOffset + _position);
-                var read = await inner.ReadAsync(buffer[..toRead], cancellationToken).ConfigureAwait(false);
-                _position += read;
-                return read;
+                inner.Position = fileOffset;
+                return await inner.ReadAsync(destination, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 gate.Release();
             }
-        }
-
-        public override long Seek(
-            long offset,
-            SeekOrigin origin)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var target = origin switch
-            {
-                SeekOrigin.Begin => offset,
-                SeekOrigin.Current => checked(_position + offset),
-                SeekOrigin.End => checked(length + offset),
-                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
-            };
-
-            if (target < 0)
-            {
-                throw new IOException("Attempted to seek before the beginning of the stream.");
-            }
-
-            _position = target;
-            return _position;
-        }
-
-        public override void Flush() => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(
-            byte[] buffer,
-            int offset,
-            int count) =>
-            throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            _disposed = true;
-            base.Dispose(disposing);
         }
     }
 }

@@ -1,11 +1,8 @@
 using System;
-using System.Buffers;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 using AdaskoTheBeAsT.Storage.Abstractions;
@@ -17,9 +14,7 @@ namespace AdaskoTheBeAsT.Storage.WebDav;
 /// <c>MOVE</c> on writes, and HTTP Range/ETag semantics on reads.
 /// </summary>
 /// <remarks>Use a trusted <see cref="HttpClient"/> with automatic redirects and cookies disabled.</remarks>
-public sealed class WebDavStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class WebDavStorage : ReadWriteStorageBase
 {
     private static readonly HttpMethod MoveMethod = new("MOVE");
     private static readonly HttpMethod MkcolMethod = new("MKCOL");
@@ -47,11 +42,11 @@ public sealed class WebDavStorage
         _ensureDirectoryExists = options.EnsureDirectoryExists;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(WebDav);
+    public override string ProviderName => nameof(WebDav);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -77,7 +72,7 @@ public sealed class WebDavStorage
         }
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -108,23 +103,7 @@ public sealed class WebDavStorage
         }
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(progress);
-        return WriteCoreAsync(request, source, progress, cancellationToken);
-    }
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -144,34 +123,8 @@ public sealed class WebDavStorage
 
     internal static Uri NormalizeBaseUri(
         Uri baseUri,
-        bool allowInsecureHttp)
-    {
-        ArgumentNullException.ThrowIfNull(baseUri);
-        if (!baseUri.IsAbsoluteUri
-            || baseUri.UserInfo.Length != 0
-            || baseUri.Query.Length != 0
-            || baseUri.Fragment.Length != 0)
-        {
-            throw new ArgumentException(
-                "Expected an absolute WebDAV base URI without embedded credentials, query, or fragment.",
-                nameof(baseUri));
-        }
-
-        var isHttps = string.Equals(baseUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
-        var isHttp = string.Equals(baseUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
-        if (!isHttps
-            && !(allowInsecureHttp && isHttp))
-        {
-            throw new ArgumentException(
-                "WebDAV base URI must use HTTPS unless AllowInsecureHttp is explicitly enabled.",
-                nameof(baseUri));
-        }
-
-        var normalized = baseUri.AbsoluteUri;
-#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
-        return normalized.EndsWith('/') ? baseUri : new Uri($"{normalized}/", UriKind.Absolute);
-#pragma warning restore MA0001
-    }
+        bool allowInsecureHttp) =>
+        HttpStorageHelper.NormalizeBaseUri(baseUri, allowInsecureHttp, "WebDAV base", nameof(baseUri));
 
     internal static string[] ParseDirectorySegments(string directory)
     {
@@ -213,24 +166,21 @@ public sealed class WebDavStorage
 
     internal static Uri BuildResourceUri(
         Uri collectionUri,
-        string normalizedKey)
-    {
-        var escaped = string.Join('/', normalizedKey.Split('/').Select(Uri.EscapeDataString));
-        return new Uri(collectionUri, escaped);
-    }
+        string normalizedKey) =>
+        HttpStorageHelper.BuildRelativeObjectUri(collectionUri, normalizedKey);
 
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
         StorageWriteRequest request,
         Stream source,
         IProgress<long>? progress,
-        CancellationToken token)
+        CancellationToken cancellationToken)
     {
         StorageStreamHelper.RequireSeekableLength(request, source);
         var key = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
 
         if (_ensureDirectoryExists)
         {
-            await EnsureDirectoriesAsync(key, token).ConfigureAwait(false);
+            await EnsureDirectoriesAsync(key, cancellationToken).ConfigureAwait(false);
         }
 
         var finalUri = BuildResourceUri(_collectionUri, key);
@@ -238,8 +188,8 @@ public sealed class WebDavStorage
 
         try
         {
-            await PutPartialAsync(partialUri, source, request, progress, key, token).ConfigureAwait(false);
-            var etag = await MovePartialAsync(partialUri, finalUri, request.Overwrite, key, token)
+            await PutPartialAsync(partialUri, source, request, progress, key, cancellationToken).ConfigureAwait(false);
+            var etag = await MovePartialAsync(partialUri, finalUri, request.Overwrite, key, cancellationToken)
                 .ConfigureAwait(false);
             return new StorageWriteReceipt(key, etag);
         }
@@ -348,114 +298,19 @@ public sealed class WebDavStorage
         EnsureHttpSuccess(response, key, isMoveConflict: false);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(
+    private Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken token)
-    {
-        if (_authenticateAsync is not null)
-        {
-            await _authenticateAsync(request, token).ConfigureAwait(false);
-        }
-
-        return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-    }
+        CancellationToken token) =>
+        HttpStorageHelper.SendAuthenticatedAsync(_client, request, _authenticateAsync, token);
 
     private void EnsureHttpSuccess(
         HttpResponseMessage response,
         string key,
-        bool isMoveConflict)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            HttpStatusCode.PreconditionFailed when isMoveConflict => StorageError.AlreadyExists,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.Conflict => StorageError.AlreadyExists,
-            HttpStatusCode.RequestedRangeNotSatisfiable => StorageError.RangeNotSatisfiable,
-            HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout =>
-                StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"WebDAV request failed with HTTP {(int)response.StatusCode} ({response.StatusCode})."),
-            storeName: StoreName,
-            objectKey: key);
-    }
+        bool isMoveConflict) =>
+        HttpStorageHelper.EnsureHttpSuccess(response, "WebDAV", StoreName, key, isMoveConflict);
 
     private StorageException MapHttpRequestException(
         HttpRequestException ex,
         string key) =>
-        new(
-            StorageError.Unavailable,
-            ex.Message,
-            storeName: StoreName,
-            objectKey: key,
-            innerException: ex);
-
-    private sealed class ProgressStreamContent : HttpContent
-    {
-#pragma warning disable CA2213 // Borrowed stream owned by the caller.
-        private readonly Stream _source;
-#pragma warning restore CA2213
-        private readonly long _length;
-        private readonly IProgress<long>? _progress;
-
-        public ProgressStreamContent(
-            Stream source,
-            long length,
-            string contentType,
-            IProgress<long>? progress)
-        {
-            _source = source;
-            _length = length;
-            _progress = progress;
-            Headers.ContentLength = length;
-            Headers.ContentType = new MediaTypeHeaderValue(contentType);
-        }
-
-        protected override Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context) =>
-            SerializeToStreamAsync(stream, context, CancellationToken.None);
-
-        protected override async Task SerializeToStreamAsync(
-            Stream stream,
-            TransportContext? context,
-            CancellationToken cancellationToken)
-        {
-            var buffer = ArrayPool<byte>.Shared.Rent(StorageStreamHelper.DefaultBufferSize);
-            try
-            {
-                long written = 0;
-                while (written < _length)
-                {
-                    var count = (int)Math.Min(buffer.Length, _length - written);
-                    await _source.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    await stream.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-                    written += count;
-                    _progress?.Report(written);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            }
-        }
-
-        protected override bool TryComputeLength(out long length)
-        {
-            length = _length;
-            return true;
-        }
-    }
+        HttpStorageHelper.MapHttpRequestException(ex, StoreName, key);
 }

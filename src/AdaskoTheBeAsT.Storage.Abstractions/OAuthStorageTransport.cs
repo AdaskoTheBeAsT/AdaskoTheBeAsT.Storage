@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -31,6 +33,28 @@ public sealed class OAuthStorageTransport(
         }
     }
 
+    public static async Task<JsonDocument> ReadJsonMappedAsync(
+        HttpResponseMessage response,
+        string providerName,
+        string storeName,
+        string objectKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadJsonAsync(response, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or HttpRequestException)
+        {
+            throw new StorageException(
+                StorageError.IoFailure,
+                $"Failed to parse {providerName} API response.",
+                storeName: storeName,
+                objectKey: objectKey,
+                innerException: ex);
+        }
+    }
+
     public static string RequireString(
         JsonElement json,
         string name)
@@ -45,6 +69,61 @@ public sealed class OAuthStorageTransport(
         throw new InvalidDataException($"The provider response did not contain '{name}'.");
     }
 
+    public static string RequireStringMapped(
+        JsonElement json,
+        string propertyName,
+        string storeName,
+        string objectKey)
+    {
+        try
+        {
+            return RequireString(json, propertyName);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new StorageException(
+                StorageError.IoFailure,
+                ex.Message,
+                storeName: storeName,
+                objectKey: objectKey,
+                innerException: ex);
+        }
+    }
+
+    public static void EnsureSuccessMapped(
+        HttpResponseMessage response,
+        string providerName,
+        string storeName,
+        string objectKey,
+        bool isWrite,
+        bool mapPreconditionFailed = true)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var error = response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
+            HttpStatusCode.NotFound => StorageError.NotFound,
+            HttpStatusCode.PreconditionFailed when mapPreconditionFailed => StorageError.PreconditionFailed,
+            HttpStatusCode.Conflict when isWrite => StorageError.AlreadyExists,
+            HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway
+                or HttpStatusCode.GatewayTimeout => StorageError.Unavailable,
+            _ => StorageError.IoFailure,
+        };
+
+        throw new StorageException(
+            error,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{providerName} API request failed with HTTP {(int)response.StatusCode}."),
+            storeName: storeName,
+            objectKey: objectKey);
+    }
+
     public async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
@@ -54,5 +133,27 @@ public sealed class OAuthStorageTransport(
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<HttpResponseMessage> SendMappedAsync(
+        HttpRequestMessage request,
+        string providerName,
+        string storeName,
+        string objectKey,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new StorageException(
+                StorageError.Unavailable,
+                $"Failed to communicate with {providerName}.",
+                storeName: storeName,
+                objectKey: objectKey,
+                innerException: ex);
+        }
     }
 }

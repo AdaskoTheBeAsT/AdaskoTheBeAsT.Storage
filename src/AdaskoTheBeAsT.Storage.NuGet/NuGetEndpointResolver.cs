@@ -100,39 +100,13 @@ internal sealed class NuGetEndpointResolver : IDisposable
         Uri uri,
         bool allowInsecureHttp,
         string paramName,
-        bool ensureTrailingSlash)
-    {
-        ArgumentNullException.ThrowIfNull(uri);
-        if (!uri.IsAbsoluteUri
-            || uri.UserInfo.Length != 0
-            || uri.Query.Length != 0
-            || uri.Fragment.Length != 0)
-        {
-            throw new ArgumentException(
-                "Expected an absolute NuGet endpoint URI without embedded credentials, query, or fragment.",
-                paramName);
-        }
-
-        var isHttps = string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
-        var isHttp = string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
-        if (!isHttps
-            && !(allowInsecureHttp && isHttp))
-        {
-            throw new ArgumentException(
-                "NuGet endpoint URI must use HTTPS unless AllowInsecureHttp is explicitly enabled.",
-                paramName);
-        }
-
-        if (!ensureTrailingSlash)
-        {
-            return uri;
-        }
-
-        var absolute = uri.AbsoluteUri;
-#pragma warning disable MA0001 // EndsWith(char) is ordinal and net10.0 has no (char, StringComparison) overload.
-        return absolute.EndsWith('/') ? uri : new Uri($"{absolute}/", UriKind.Absolute);
-#pragma warning restore MA0001
-    }
+        bool ensureTrailingSlash) =>
+        HttpStorageHelper.NormalizeBaseUri(
+            uri,
+            allowInsecureHttp,
+            "NuGet endpoint",
+            paramName,
+            ensureTrailingSlash);
 
     private async Task EnsureDiscoveredAsync(CancellationToken cancellationToken)
     {

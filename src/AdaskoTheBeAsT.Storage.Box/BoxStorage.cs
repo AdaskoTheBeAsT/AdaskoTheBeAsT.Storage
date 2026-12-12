@@ -21,9 +21,7 @@ namespace AdaskoTheBeAsT.Storage.Box;
 /// uploads, chunked upload sessions with SHA-1 digests, 202 polling, secure 302 CDN redirects without leaking bearer
 /// tokens, HTTP byte ranges, and ETag-checked deletes.
 /// </summary>
-public sealed class BoxStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class BoxStorage : ReadWriteStorageBase
 {
     private const string UploadApiBase = "https://upload.box.com/api/2.0/files";
     private const string ApiBase = "https://api.box.com/2.0/files";
@@ -51,11 +49,11 @@ public sealed class BoxStorage
         _chunkedUploadThresholdBytes = options.ChunkedUploadThresholdBytes;
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Box);
+    public override string ProviderName => nameof(Box);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -97,7 +95,7 @@ public sealed class BoxStorage
             LastModified: modified);
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -144,20 +142,7 @@ public sealed class BoxStorage
             .ConfigureAwait(false);
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress, cancellationToken);
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -188,6 +173,19 @@ public sealed class BoxStorage
         EnsureSuccessOrThrow(response, fileId, isWrite: false);
     }
 
+    protected override Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        return request.Length < _chunkedUploadThresholdBytes
+            ? WriteDirectAsync(normalizedKey, request, source, progress, cancellationToken)
+            : WriteChunkedAsync(normalizedKey, request, source, progress, cancellationToken);
+    }
+
     private static string ValidateNumericFolderId(string folderId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folderId);
@@ -209,19 +207,6 @@ public sealed class BoxStorage
         CancellationToken cancellationToken) =>
         Task.Delay(ComputeRetryDelay(response), cancellationToken);
 
-    private Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        return request.Length < _chunkedUploadThresholdBytes
-            ? WriteDirectAsync(normalizedKey, request, source, progress, cancellationToken)
-            : WriteChunkedAsync(normalizedKey, request, source, progress, cancellationToken);
-    }
-
     private async Task<StorageWriteReceipt> WriteDirectAsync(
         string objectKey,
         StorageWriteRequest request,
@@ -242,7 +227,7 @@ public sealed class BoxStorage
         using var multipart = new MultipartFormDataContent();
         using var attributesContent = new StringContent(attributesJson, Encoding.UTF8, "application/json");
         multipart.Add(attributesContent, "attributes");
-        using var fileContent = new BoxProgressStreamContent(source, request.Length, request.ContentType, progress);
+        using var fileContent = new ProgressStreamContent(source, request.Length, request.ContentType, progress);
         multipart.Add(fileContent, "file", objectKey);
 
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"{UploadApiBase}/content")
@@ -592,93 +577,27 @@ public sealed class BoxStorage
         return id;
     }
 
-    private async Task<HttpResponseMessage> SendMappedAsync(
+    private Task<HttpResponseMessage> SendMappedAsync(
         HttpRequestMessage request,
         string objectKey,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new StorageException(
-                StorageError.Unavailable,
-                "Failed to communicate with Box.",
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        _transport.SendMappedAsync(request, nameof(Box), StoreName, objectKey, cancellationToken);
 
-    private async Task<JsonDocument> ReadJsonMappedAsync(
+    private Task<JsonDocument> ReadJsonMappedAsync(
         HttpResponseMessage response,
         string objectKey,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await OAuthStorageTransport.ReadJsonAsync(response, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or HttpRequestException)
-        {
-            throw new StorageException(
-                StorageError.IoFailure,
-                "Failed to parse Box API response.",
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        OAuthStorageTransport.ReadJsonMappedAsync(response, nameof(Box), StoreName, objectKey, cancellationToken);
 
     private string RequireJsonString(
         JsonElement json,
         string propertyName,
-        string objectKey)
-    {
-        try
-        {
-            return OAuthStorageTransport.RequireString(json, propertyName);
-        }
-        catch (InvalidDataException ex)
-        {
-            throw new StorageException(
-                StorageError.IoFailure,
-                ex.Message,
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        string objectKey) =>
+        OAuthStorageTransport.RequireStringMapped(json, propertyName, StoreName, objectKey);
 
     private void EnsureSuccessOrThrow(
         HttpResponseMessage response,
         string objectKey,
-        bool isWrite)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.PreconditionFailed => StorageError.PreconditionFailed,
-            HttpStatusCode.Conflict when isWrite => StorageError.AlreadyExists,
-            HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway
-                or HttpStatusCode.GatewayTimeout => StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Box API request failed with HTTP {(int)response.StatusCode}."),
-            storeName: StoreName,
-            objectKey: objectKey);
-    }
+        bool isWrite) =>
+        OAuthStorageTransport.EnsureSuccessMapped(response, nameof(Box), StoreName, objectKey, isWrite);
 }

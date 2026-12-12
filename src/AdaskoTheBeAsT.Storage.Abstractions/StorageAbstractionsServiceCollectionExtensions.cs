@@ -1,4 +1,7 @@
 using System;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -72,5 +75,79 @@ public static class StorageAbstractionsServiceCollectionExtensions
         services.AddStorageCore();
         services.AddSingleton<IStorageStore>(factory);
         return services;
+    }
+
+    public static IServiceCollection AddHttpStorageStore<TStore>(
+        this IServiceCollection services,
+        Func<IServiceProvider, HttpClient> httpClientFactory,
+        Func<HttpClient, TStore> storeFactory,
+        string providerName)
+        where TStore : class, IStorageStore
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(httpClientFactory);
+        ArgumentNullException.ThrowIfNull(storeFactory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+
+        return services.AddStorageStore(provider =>
+        {
+            var client = httpClientFactory(provider)
+                         ?? throw new InvalidOperationException(
+                             $"The {providerName} HttpClient factory returned null.");
+            return storeFactory(client);
+        });
+    }
+
+    public static IServiceCollection AddHttpStorageStore<TOptions, TStore>(
+        this IServiceCollection services,
+        Func<IServiceProvider, HttpClient> httpClientFactory,
+        Func<IServiceProvider, TOptions> optionsFactory,
+        Func<HttpClient, TOptions, TStore> storeFactory,
+        string providerName)
+        where TOptions : class
+        where TStore : class, IStorageStore
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(httpClientFactory);
+        ArgumentNullException.ThrowIfNull(optionsFactory);
+        ArgumentNullException.ThrowIfNull(storeFactory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+
+        return services.AddStorageStore(provider =>
+        {
+            var client = httpClientFactory(provider)
+                         ?? throw new InvalidOperationException(
+                             $"The {providerName} HttpClient factory returned null.");
+            var options = optionsFactory(provider)
+                          ?? throw new InvalidOperationException(
+                              $"The {providerName} storage options factory returned null.");
+            return storeFactory(client, options);
+        });
+    }
+
+    public static IServiceCollection AddOAuthHttpStorageStore<TStore>(
+        this IServiceCollection services,
+        Func<IServiceProvider, HttpClient> httpClientFactory,
+        Func<IServiceProvider, Func<CancellationToken, ValueTask<string>>> accessTokenFactory,
+        Func<HttpClient, Func<CancellationToken, ValueTask<string>>, TStore> storeFactory,
+        string providerName)
+        where TStore : class, IStorageStore
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(httpClientFactory);
+        ArgumentNullException.ThrowIfNull(accessTokenFactory);
+        ArgumentNullException.ThrowIfNull(storeFactory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+
+        return services.AddStorageStore(provider =>
+        {
+            var client = httpClientFactory(provider)
+                         ?? throw new InvalidOperationException(
+                             $"The {providerName} HttpClient factory returned null.");
+            var tokenProvider = accessTokenFactory(provider)
+                                ?? throw new InvalidOperationException(
+                                    $"The {providerName} access token factory returned null.");
+            return storeFactory(client, tokenProvider);
+        });
     }
 }

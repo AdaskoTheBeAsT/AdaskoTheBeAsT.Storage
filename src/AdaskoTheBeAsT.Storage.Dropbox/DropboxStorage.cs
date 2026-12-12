@@ -18,9 +18,7 @@ namespace AdaskoTheBeAsT.Storage.Dropbox;
 /// sessions, streaming content downloads with byte ranges, revision extraction, and revision-pinned rollback deletes.
 /// </summary>
 /// <remarks>Use a trusted <see cref="HttpClient"/> with automatic redirects disabled and a token scoped to the target folder.</remarks>
-public sealed class DropboxStorage
-    : IReadStorage,
-        IWriteStorage
+public sealed class DropboxStorage : ReadWriteStorageBase
 {
     private const string UploadSessionBase = "https://content.dropboxapi.com/2/files/upload_session/";
     private const string DownloadEndpoint = "https://content.dropboxapi.com/2/files/download";
@@ -45,11 +43,11 @@ public sealed class DropboxStorage
         _transport = new OAuthStorageTransport(client, options.AccessTokenProvider);
     }
 
-    public string StoreName { get; }
+    public override string StoreName { get; }
 
-    public string ProviderName => nameof(Dropbox);
+    public override string ProviderName => nameof(Dropbox);
 
-    public async Task<StorageObjectMetadata> GetMetadataAsync(
+    public override async Task<StorageObjectMetadata> GetMetadataAsync(
         string objectKey,
         CancellationToken cancellationToken = default)
     {
@@ -86,7 +84,7 @@ public sealed class DropboxStorage
             LastModified: serverModified);
     }
 
-    public async Task<StorageReadResult> OpenReadAsync(
+    public override async Task<StorageReadResult> OpenReadAsync(
         StorageReadRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -147,20 +145,7 @@ public sealed class DropboxStorage
             .ConfigureAwait(false);
     }
 
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress: null, cancellationToken);
-
-    public Task<StorageWriteReceipt> WriteAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long> progress,
-        CancellationToken cancellationToken = default) =>
-        WriteCoreAsync(request, source, progress, cancellationToken);
-
-    public async Task DeleteAsync(
+    public override async Task DeleteAsync(
         StorageWriteReceipt receipt,
         CancellationToken cancellationToken = default)
     {
@@ -174,6 +159,53 @@ public sealed class DropboxStorage
         }
 
         EnsureSuccessOrThrow(response, receipt.Id, isWrite: false);
+    }
+
+    protected override async Task<StorageWriteReceipt> WriteCoreAsync(
+        StorageWriteRequest request,
+        Stream source,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        StorageStreamHelper.RequireSeekableLength(request, source);
+        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
+        var path = $"{_folder}/{normalizedKey}";
+        var sessionId = await StartSessionAsync(normalizedKey, cancellationToken).ConfigureAwait(false);
+        var session = new UploadSessionContext(sessionId, path, normalizedKey, request.Overwrite);
+
+        StorageWriteReceipt? receipt = null;
+        await StorageStreamHelper.WriteChunksAsync(
+                source,
+                request.Length,
+                ChunkSizeBytes,
+                async (
+                    offset,
+                    chunk,
+                    last,
+                    ct) =>
+                {
+                    var finished = await SendChunkAsync(
+                            session,
+                            offset,
+                            chunk,
+                            last,
+                            ct)
+                        .ConfigureAwait(false);
+                    if (finished is not null)
+                    {
+                        receipt = finished;
+                    }
+                },
+                progress,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return receipt
+               ?? throw new StorageException(
+                   StorageError.IoFailure,
+                   "Dropbox did not confirm the upload.",
+                   storeName: StoreName,
+                   objectKey: normalizedKey);
     }
 
     private static HttpRequestMessage BuildSessionRequest<T>(
@@ -332,53 +364,6 @@ public sealed class DropboxStorage
                || string.Equals(a.Trim('"'), b.Trim('"'), StringComparison.Ordinal);
     }
 
-    private async Task<StorageWriteReceipt> WriteCoreAsync(
-        StorageWriteRequest request,
-        Stream source,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        StorageStreamHelper.RequireSeekableLength(request, source);
-        var normalizedKey = StorageObjectKeyValidator.ValidateAndNormalize(StoreName, request.ObjectKey);
-        var path = $"{_folder}/{normalizedKey}";
-        var sessionId = await StartSessionAsync(normalizedKey, cancellationToken).ConfigureAwait(false);
-        var session = new UploadSessionContext(sessionId, path, normalizedKey, request.Overwrite);
-
-        StorageWriteReceipt? receipt = null;
-        await StorageStreamHelper.WriteChunksAsync(
-                source,
-                request.Length,
-                ChunkSizeBytes,
-                async (
-                    offset,
-                    chunk,
-                    last,
-                    ct) =>
-                {
-                    var finished = await SendChunkAsync(
-                            session,
-                            offset,
-                            chunk,
-                            last,
-                            ct)
-                        .ConfigureAwait(false);
-                    if (finished is not null)
-                    {
-                        receipt = finished;
-                    }
-                },
-                progress,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        return receipt
-               ?? throw new StorageException(
-                   StorageError.IoFailure,
-                   "Dropbox did not confirm the upload.",
-                   storeName: StoreName,
-                   objectKey: normalizedKey);
-    }
-
     private async Task<string> StartSessionAsync(
         string objectKey,
         CancellationToken cancellationToken)
@@ -531,94 +516,35 @@ public sealed class DropboxStorage
         }
     }
 
-    private async Task<HttpResponseMessage> SendMappedAsync(
+    private Task<HttpResponseMessage> SendMappedAsync(
         HttpRequestMessage request,
         string objectKey,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new StorageException(
-                StorageError.Unavailable,
-                "Failed to communicate with Dropbox.",
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        _transport.SendMappedAsync(request, nameof(Dropbox), StoreName, objectKey, cancellationToken);
 
-    private async Task<JsonDocument> ReadJsonMappedAsync(
+    private Task<JsonDocument> ReadJsonMappedAsync(
         HttpResponseMessage response,
         string objectKey,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await OAuthStorageTransport.ReadJsonAsync(response, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or HttpRequestException)
-        {
-            throw new StorageException(
-                StorageError.IoFailure,
-                "Failed to parse Dropbox API response.",
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        CancellationToken cancellationToken) =>
+        OAuthStorageTransport.ReadJsonMappedAsync(response, nameof(Dropbox), StoreName, objectKey, cancellationToken);
 
     private string RequireJsonString(
         JsonElement json,
         string propertyName,
-        string objectKey)
-    {
-        try
-        {
-            return OAuthStorageTransport.RequireString(json, propertyName);
-        }
-        catch (InvalidDataException ex)
-        {
-            throw new StorageException(
-                StorageError.IoFailure,
-                ex.Message,
-                storeName: StoreName,
-                objectKey: objectKey,
-                innerException: ex);
-        }
-    }
+        string objectKey) =>
+        OAuthStorageTransport.RequireStringMapped(json, propertyName, StoreName, objectKey);
 
     private void EnsureSuccessOrThrow(
         HttpResponseMessage response,
         string objectKey,
-        bool isWrite)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = response.StatusCode switch
-        {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => StorageError.Unauthorized,
-            HttpStatusCode.NotFound => StorageError.NotFound,
-            HttpStatusCode.Conflict when isWrite => StorageError.AlreadyExists,
-            HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable or HttpStatusCode.BadGateway
-                or HttpStatusCode.GatewayTimeout => StorageError.Unavailable,
-            _ => StorageError.IoFailure,
-        };
-
-        throw new StorageException(
-            error,
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"Dropbox API request failed with HTTP {(int)response.StatusCode}."),
-            storeName: StoreName,
-            objectKey: objectKey);
-    }
+        bool isWrite) =>
+        OAuthStorageTransport.EnsureSuccessMapped(
+            response,
+            nameof(Dropbox),
+            StoreName,
+            objectKey,
+            isWrite,
+            mapPreconditionFailed: false);
 
     private readonly record struct UploadSessionContext(
         string SessionId,
