@@ -32,6 +32,32 @@ public abstract class NonSeekableReadStream : Stream
         return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
+    public override ValueTask<int> ReadAsync(
+        Memory<byte> buffer,
+        CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<int>(cancellationToken);
+        }
+
+        int bytesRead;
+        try
+        {
+            bytesRead = Read(buffer.Span);
+        }
+        catch (OperationCanceledException ex) when (ex.CancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<int>(ex.CancellationToken);
+        }
+        catch (Exception ex)
+        {
+            return ValueTask.FromException<int>(ex);
+        }
+
+        return new ValueTask<int>(bytesRead);
+    }
+
     public override void Flush() => throw new NotSupportedException();
 
     public override long Seek(

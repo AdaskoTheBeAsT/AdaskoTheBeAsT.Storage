@@ -70,7 +70,9 @@ public sealed class NuGetEdgeCaseTests
             },
             httpClientName: "custom-ng");
 
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using var customHttp = new HttpClient();
+#pragma warning restore IDISP014
         services.AddSingleton(customHttp);
         services.AddStorageNuGet(
             static sp => sp.GetRequiredService<HttpClient>(),

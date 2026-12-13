@@ -171,7 +171,7 @@ public static class HttpStorageAuthentication
     }
 
     private static void ThrowIfNullOrWhiteSpace(
-        string? value,
+        string value,
         string paramName)
     {
         if (value is null)

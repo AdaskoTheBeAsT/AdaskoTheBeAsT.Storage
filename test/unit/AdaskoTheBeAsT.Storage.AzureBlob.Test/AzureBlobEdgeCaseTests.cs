@@ -106,8 +106,8 @@ public sealed class AzureBlobEdgeCaseTests
                 var details = BlobsModelFactory.BlobDownloadDetails(
                     contentLength: 2,
                     contentType: "text/plain",
-                    eTag: new ETag("\"0x8D\""),
-                    lastModified: DateTimeOffset.UtcNow);
+                    lastModified: DateTimeOffset.UtcNow,
+                    eTag: new ETag("\"0x8D\""));
                 return BlobsModelFactory.BlobDownloadStreamingResult(content, details);
             });
 

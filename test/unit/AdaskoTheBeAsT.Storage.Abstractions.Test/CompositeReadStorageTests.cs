@@ -173,7 +173,7 @@ public sealed class CompositeReadStorageTests
         var noneEx = await noneAct.Should().ThrowAsync<StorageException>();
         noneEx.Which.Error.Should().Be(StorageError.NotFound);
 
-        // Cancellation is propagated immediately
+        // Propagate cancellation immediately
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
         var cancelAct = async () => await failoverOnIo.GetMetadataAsync("k", cts.Token);

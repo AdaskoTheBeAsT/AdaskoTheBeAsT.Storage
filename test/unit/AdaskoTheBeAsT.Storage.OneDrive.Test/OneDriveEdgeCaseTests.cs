@@ -38,7 +38,9 @@ public sealed class OneDriveEdgeCaseTests
             _ => new StubTokenCredential(),
             o => o.StoreName = "od-3");
 
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using var customHttp = new HttpClient();
+#pragma warning restore IDISP014
         services.AddSingleton(customHttp);
         services.AddStorageOneDrive(
             static sp => sp.GetRequiredService<HttpClient>(),

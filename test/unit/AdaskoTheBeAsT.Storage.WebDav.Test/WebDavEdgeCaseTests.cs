@@ -29,7 +29,9 @@ public sealed class WebDavEdgeCaseTests
         services.AddStorageWebDav(_ => CreateOptions("dav-2"));
         services.AddStorageWebDav(_ => CreateOptions("dav-3"), httpClientName: "custom-dav");
 
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using var customHttp = new HttpClient();
+#pragma warning restore IDISP014
         services.AddSingleton(customHttp);
         services.AddStorageWebDav(
             static sp => sp.GetRequiredService<HttpClient>(),

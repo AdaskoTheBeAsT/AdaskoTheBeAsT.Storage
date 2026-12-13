@@ -182,7 +182,9 @@ public sealed class StreamAndHelperTests
         {
             var buf = new byte[10];
             (await bounded.ReadAsync(Memory<byte>.Empty, ct)).Should().Be(0);
+#pragma warning disable CA1835 // Intentionally exercising the byte[] ReadAsync overload.
             (await bounded.ReadAsync(buf, 0, 2, ct)).Should().Be(2);
+#pragma warning restore CA1835
             (await bounded.ReadAsync(buf.AsMemory(2, 8), ct)).Should().Be(4);
             (await bounded.ReadAsync(buf.AsMemory(0, 4), ct)).Should().Be(0);
             Encoding.ASCII.GetString(buf, 0, 6).Should().Be("012345");
@@ -196,6 +198,44 @@ public sealed class StreamAndHelperTests
         }
 
         innerAsync.CanRead.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NonSeekableReadStreamDefaultReadAsyncCoversReadCancellationAndFailureAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = "0123456789"u8.ToArray();
+
+        await using (var inner = new MemoryStream(data))
+        await using (var stream = new NonSeekableWrapper(inner))
+        {
+            var buf = new byte[10];
+#pragma warning disable CA1835 // Intentionally exercising the byte[] ReadAsync overload.
+            (await stream.ReadAsync(buf, 0, 4, ct)).Should().Be(4);
+#pragma warning restore CA1835
+            (await stream.ReadAsync(buf.AsMemory(4, 6), ct)).Should().Be(6);
+            Encoding.ASCII.GetString(buf).Should().Be("0123456789");
+
+            using var cts = new CancellationTokenSource();
+            await cts.CancelAsync();
+            var cancelAct = async () => await stream.ReadAsync(buf.AsMemory(), cts.Token);
+            await cancelAct.Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        using var oceCts = new CancellationTokenSource();
+        await oceCts.CancelAsync();
+        await using (var canceledStream =
+                     new ThrowingNonSeekableReadStream(() => throw new OperationCanceledException(oceCts.Token)))
+        {
+            var cancelFromReadAct = async () => await canceledStream.ReadAsync(new byte[4].AsMemory(), ct);
+            await cancelFromReadAct.Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        await using (var failingStream = new ThrowingNonSeekableReadStream(() => throw new IOException("boom")))
+        {
+            var failAct = async () => await failingStream.ReadAsync(new byte[4].AsMemory(), ct);
+            await failAct.Should().ThrowAsync<IOException>();
+        }
     }
 
     [Fact]
@@ -682,7 +722,9 @@ public sealed class StreamAndHelperTests
 
         // OAuthStorageTransport mapped helpers
         using (var failingHandler = new StubHttpHandler(_ => throw new HttpRequestException("down")))
+#pragma warning disable IDISP014 // Isolated test HttpClient with per-test stub handler.
         using (var httpClient = new HttpClient(failingHandler))
+#pragma warning restore IDISP014
         {
             var transport = new OAuthStorageTransport(httpClient, _ => ValueTask.FromResult("tok"));
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://example.test/x");
@@ -723,7 +765,9 @@ public sealed class StreamAndHelperTests
         var services = new ServiceCollection();
         var fullCapStore = new FullCapabilityStore("full");
         services.AddStorageStore(fullCapStore);
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using (var httpClient = new HttpClient())
+#pragma warning restore IDISP014
         {
             services.AddSingleton(httpClient);
             services.AddHttpStorageStore(
@@ -766,7 +810,9 @@ public sealed class StreamAndHelperTests
         }
 
         var nullOptServices = new ServiceCollection();
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using (var hc = new HttpClient())
+#pragma warning restore IDISP014
         {
             nullOptServices.AddSingleton(hc);
             nullOptServices.AddHttpStorageStore<object, SimpleReadWriteStore>(
@@ -782,7 +828,9 @@ public sealed class StreamAndHelperTests
         }
 
         var nullTokServices = new ServiceCollection();
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using (var hc = new HttpClient())
+#pragma warning restore IDISP014
         {
             nullTokServices.AddSingleton(hc);
             nullTokServices.AddOAuthHttpStorageStore<SimpleReadWriteStore>(
@@ -871,7 +919,9 @@ public sealed class StreamAndHelperTests
         var buf = new byte[expected.Length];
 
         // Async byte[] read + async Memory read
+#pragma warning disable CA1835 // Intentionally exercising the byte[] ReadAsync overload.
         (await view.ReadAsync(buf, 0, 10, ct)).Should().Be(10);
+#pragma warning restore CA1835
         (await view.ReadAsync(buf.AsMemory(10), ct)).Should().Be(expected.Length - 10);
         buf.Should().Equal(expected);
 
@@ -907,6 +957,15 @@ public sealed class StreamAndHelperTests
             int offset,
             int count) =>
             inner.Read(buffer, offset, count);
+    }
+
+    private sealed class ThrowingNonSeekableReadStream(Func<int> onRead) : NonSeekableReadStream
+    {
+        public override int Read(
+            byte[] buffer,
+            int offset,
+            int count) =>
+            onRead?.Invoke() ?? 0;
     }
 
     private sealed class WriteOnlyMemoryStream : Stream

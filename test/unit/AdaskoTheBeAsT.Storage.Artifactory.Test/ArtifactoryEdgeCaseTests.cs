@@ -43,7 +43,9 @@ public sealed class ArtifactoryEdgeCaseTests
         services.AddStorageArtifactory(_ => CreateOptions("art-2"));
         services.AddStorageArtifactory(_ => CreateOptions("art-3"), httpClientName: "custom-art");
 
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using var customHttp = new HttpClient();
+#pragma warning restore IDISP014
         services.AddSingleton(customHttp);
         services.AddStorageArtifactory(
             static sp => sp.GetRequiredService<HttpClient>(),

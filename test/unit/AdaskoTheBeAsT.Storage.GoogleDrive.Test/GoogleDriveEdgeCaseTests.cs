@@ -21,7 +21,9 @@ public sealed class GoogleDriveEdgeCaseTests
             _ => _ => ValueTask.FromResult("tok-2"),
             o => o.StoreName = "gd-2");
 
+#pragma warning disable IDISP014 // Isolated test HttpClient for DI registration.
         using var customHttp = new HttpClient();
+#pragma warning restore IDISP014
         services.AddSingleton(customHttp);
         services.AddStorageGoogleDrive(
             static sp => sp.GetRequiredService<HttpClient>(),
